@@ -1,0 +1,713 @@
+import { useRef, useEffect, useCallback, useState } from "react";
+import { useFloorPlanStore, Wall, Furniture } from "../store/floorPlanStore";
+import {
+  snapToPoints,
+  snapAngle,
+  distance,
+  isNearWall,
+  isNearFurniture,
+} from "../lib/snapUtils";
+import ContextMenu from "./ContextMenu";
+import { nanoid } from "../lib/nanoid";
+
+interface Rect { x: number; y: number; w: number; h: number }
+
+function normalizeRect(x1: number, y1: number, x2: number, y2: number): Rect {
+  return {
+    x: Math.min(x1, x2),
+    y: Math.min(y1, y2),
+    w: Math.abs(x2 - x1),
+    h: Math.abs(y2 - y1),
+  };
+}
+
+function wallInRect(wall: Wall, rect: Rect): boolean {
+  const minX = rect.x, maxX = rect.x + rect.w;
+  const minY = rect.y, maxY = rect.y + rect.h;
+  return (
+    Math.min(wall.x1, wall.x2) >= minX &&
+    Math.max(wall.x1, wall.x2) <= maxX &&
+    Math.min(wall.y1, wall.y2) >= minY &&
+    Math.max(wall.y1, wall.y2) <= maxY
+  );
+}
+
+function furnitureInRect(f: Furniture, rect: Rect): boolean {
+  const minX = rect.x, maxX = rect.x + rect.w;
+  const minY = rect.y, maxY = rect.y + rect.h;
+  return f.x >= minX && f.x + f.width <= maxX && f.y >= minY && f.y + f.height <= maxY;
+}
+
+export default function FloorPlanCanvas() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const {
+    walls,
+    furniture,
+    activeTool,
+    gridEnabled,
+    gridSize,
+    backgroundImage,
+    backgroundOpacity,
+    scale,
+    selectedObjectIds,
+    addWall,
+    updateWall,
+    updateFurniture,
+    setSelectedObjectId,
+    setSelectedObjectIds,
+    toggleSelectedObjectId,
+    removeWall,
+    removeFurniture,
+    deleteSelected,
+  } = useFloorPlanStore();
+
+  const isSelected = useCallback((id: string) => selectedObjectIds.includes(id), [selectedObjectIds]);
+
+  const [drawingWall, setDrawingWall] = useState<{ x1: number; y1: number } | null>(null);
+  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+
+  // Marquee (drag-to-select) state
+  const [marquee, setMarquee] = useState<{ startX: number; startY: number; endX: number; endY: number } | null>(null);
+  const isMarqueeRef = useRef(false);
+
+  // Dragging objects
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+
+  // Panning
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [isPanning, setIsPanning] = useState(false);
+  const [panStart, setPanStart] = useState({ x: 0, y: 0 });
+  const [panStartOffset, setPanStartOffset] = useState({ x: 0, y: 0 });
+
+  const [shiftHeld, setShiftHeld] = useState(false);
+
+  // Wall endpoint drag
+  const [dragTarget, setDragTarget] = useState<{
+    type: "wall-endpoint";
+    wallId: string;
+    endpoint: "start" | "end";
+  } | null>(null);
+
+  // Furniture resize
+  const [resizingFurniture, setResizingFurniture] = useState<{
+    id: string;
+    origW: number;
+    origH: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+
+  // Context menu
+  const [contextMenu, setContextMenu] = useState<{
+    x: number; y: number; type: "wall" | "furniture" | "canvas"; id: string;
+  } | null>(null);
+
+  // Right-click drag to move wall(s)
+  const [rightDragWallId, setRightDragWallId] = useState<string | null>(null);
+  const [rightDragStart, setRightDragStart] = useState({ x: 0, y: 0 });
+  const rightDidDragRef = useRef(false); // true if mouse moved enough to count as drag
+
+  // Inline wall length edit
+  const [wallLengthEdit, setWallLengthEdit] = useState<{
+    wallId: string; screenX: number; screenY: number; currentLength: string;
+  } | null>(null);
+  const wallLengthInputRef = useRef<HTMLInputElement>(null);
+
+  const bgImageRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    if (backgroundImage) {
+      const img = new Image();
+      img.onload = () => { bgImageRef.current = img; draw(); };
+      img.src = backgroundImage;
+    } else {
+      bgImageRef.current = null;
+      draw();
+    }
+  }, [backgroundImage]);
+
+  const toWorld = useCallback(
+    (cx: number, cy: number) => ({ x: (cx - panOffset.x) / zoom, y: (cy - panOffset.y) / zoom }),
+    [zoom, panOffset]
+  );
+
+  const getCanvasPos = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement> | MouseEvent) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return { x: 0, y: 0 };
+      const rect = canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    },
+    []
+  );
+
+  const drawGrid = useCallback(
+    (ctx: CanvasRenderingContext2D, w: number, h: number) => {
+      if (!gridEnabled) return;
+      ctx.save();
+      ctx.strokeStyle = "rgba(180,180,200,0.35)";
+      ctx.lineWidth = 0.5;
+      const gs = gridSize * zoom;
+      const startX = panOffset.x % gs;
+      const startY = panOffset.y % gs;
+      for (let x = startX; x < w; x += gs) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+      for (let y = startY; y < h; y += gs) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+      ctx.restore();
+    },
+    [gridEnabled, gridSize, zoom, panOffset]
+  );
+
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#f8f9fa";
+    ctx.fillRect(0, 0, w, h);
+    drawGrid(ctx, w, h);
+
+    if (bgImageRef.current) {
+      ctx.save();
+      ctx.globalAlpha = backgroundOpacity;
+      const img = bgImageRef.current;
+      const imgAspect = img.width / img.height;
+      const canvasAspect = w / h;
+      let drawW = w * zoom, drawH = h * zoom;
+      if (imgAspect > canvasAspect) drawH = drawW / imgAspect;
+      else drawW = drawH * imgAspect;
+      ctx.drawImage(img, panOffset.x, panOffset.y, drawW, drawH);
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(panOffset.x, panOffset.y);
+    ctx.scale(zoom, zoom);
+
+    // Draw walls
+    for (const wall of walls) {
+      const sel = isSelected(wall.id);
+      ctx.save();
+      ctx.strokeStyle = sel ? "#3b82f6" : "#1e293b";
+      ctx.lineWidth = (wall.thickness || 8) / zoom;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(wall.x1, wall.y1);
+      ctx.lineTo(wall.x2, wall.y2);
+      ctx.stroke();
+
+      if (sel) {
+        for (const pt of [{ x: wall.x1, y: wall.y1 }, { x: wall.x2, y: wall.y2 }]) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 6 / zoom, 0, Math.PI * 2);
+          ctx.fillStyle = "#3b82f6";
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 2 / zoom;
+          ctx.stroke();
+        }
+      }
+
+      const len = distance(wall.x1, wall.y1, wall.x2, wall.y2) * scale;
+      const mx = (wall.x1 + wall.x2) / 2;
+      const my = (wall.y1 + wall.y2) / 2;
+      const angle = Math.atan2(wall.y2 - wall.y1, wall.x2 - wall.x1);
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(angle);
+      ctx.fillStyle = sel ? "#3b82f6" : "#64748b";
+      ctx.font = `${11 / zoom}px Inter, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillText(`${len.toFixed(2)}m`, 0, -6 / zoom);
+      ctx.restore();
+      ctx.restore();
+    }
+
+    // Draw furniture
+    for (const f of furniture) {
+      const sel = isSelected(f.id);
+      ctx.save();
+      ctx.translate(f.x + f.width / 2, f.y + f.height / 2);
+      ctx.rotate((f.rotation * Math.PI) / 180);
+      ctx.translate(-f.width / 2, -f.height / 2);
+      ctx.fillStyle = sel ? "rgba(59,130,246,0.18)" : "rgba(100,116,139,0.12)";
+      ctx.strokeStyle = sel ? "#3b82f6" : "#475569";
+      ctx.lineWidth = (sel ? 2 : 1.5) / zoom;
+      ctx.fillRect(0, 0, f.width, f.height);
+      ctx.strokeRect(0, 0, f.width, f.height);
+      ctx.fillStyle = sel ? "#3b82f6" : "#334155";
+      ctx.font = `${11 / zoom}px Inter, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(f.label || "Furniture", f.width / 2, f.height / 2);
+      if (sel) {
+        const hs = 8 / zoom;
+        ctx.fillStyle = "#3b82f6";
+        ctx.fillRect(f.width - hs / 2, f.height - hs / 2, hs, hs);
+      }
+      ctx.restore();
+    }
+
+    // Draw wall preview while drawing
+    if (drawingWall) {
+      let ex = mousePos.x, ey = mousePos.y;
+      if (shiftHeld) {
+        const { dx, dy } = snapAngle(ex - drawingWall.x1, ey - drawingWall.y1);
+        ex = drawingWall.x1 + dx;
+        ey = drawingWall.y1 + dy;
+      }
+      const { x: sx, y: sy } = snapToPoints(ex, ey, walls, gridSize, gridEnabled);
+      ctx.save();
+      ctx.strokeStyle = "#3b82f6";
+      ctx.lineWidth = 8 / zoom;
+      ctx.lineCap = "round";
+      ctx.setLineDash([8 / zoom, 4 / zoom]);
+      ctx.beginPath();
+      ctx.moveTo(drawingWall.x1, drawingWall.y1);
+      ctx.lineTo(sx, sy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6 / zoom, 0, Math.PI * 2);
+      ctx.fillStyle = "#3b82f6";
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    // Draw marquee selection rectangle (in screen space)
+    if (marquee) {
+      const rect = normalizeRect(
+        marquee.startX * zoom + panOffset.x,
+        marquee.startY * zoom + panOffset.y,
+        marquee.endX * zoom + panOffset.x,
+        marquee.endY * zoom + panOffset.y
+      );
+      ctx.save();
+      ctx.strokeStyle = "#3b82f6";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.fillStyle = "rgba(59,130,246,0.08)";
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }, [
+    walls, furniture, drawingWall, mousePos, shiftHeld, panOffset, zoom,
+    gridEnabled, gridSize, backgroundOpacity, selectedObjectIds, scale,
+    drawGrid, marquee, isSelected,
+  ]);
+
+  useEffect(() => { draw(); }, [draw]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const canvas = canvasRef.current;
+      const container = containerRef.current;
+      if (!canvas || !container) return;
+      canvas.width = container.clientWidth;
+      canvas.height = container.clientHeight;
+      draw();
+    };
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [draw]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Shift") setShiftHeld(true);
+      if (e.key === "Escape") {
+        setDrawingWall(null);
+        setSelectedObjectIds([]);
+        setWallLengthEdit(null);
+        setMarquee(null);
+      }
+      if ((e.key === "Delete" || e.key === "Backspace") && document.activeElement === document.body) {
+        deleteSelected();
+      }
+    };
+    const handleKeyUp = (e: KeyboardEvent) => { if (e.key === "Shift") setShiftHeld(false); };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => { window.removeEventListener("keydown", handleKeyDown); window.removeEventListener("keyup", handleKeyUp); };
+  }, [deleteSelected, setSelectedObjectIds]);
+
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      if (e.button === 1) {
+        setIsPanning(true);
+        setPanStart({ x: e.clientX, y: e.clientY });
+        setPanStartOffset({ ...panOffset });
+        return;
+      }
+      if (e.button === 2) {
+        // Right-click: check if over a wall to start right-drag-move
+        const cp2 = getCanvasPos(e);
+        const wp2 = toWorld(cp2.x, cp2.y);
+        for (const wall of [...walls].reverse()) {
+          if (isNearWall(wp2.x, wp2.y, wall, 10 / zoom)) {
+            // Select the wall if not already selected
+            if (!selectedObjectIds.includes(wall.id)) setSelectedObjectId(wall.id);
+            setRightDragWallId(wall.id);
+            setRightDragStart({ x: wp2.x, y: wp2.y });
+            rightDidDragRef.current = false;
+            return;
+          }
+        }
+        return;
+      }
+
+      const cp = getCanvasPos(e);
+      const wp = toWorld(cp.x, cp.y);
+
+      setContextMenu(null);
+      setWallLengthEdit(null);
+
+      if (activeTool === "wall") {
+        if (!drawingWall) {
+          const { x, y } = snapToPoints(wp.x, wp.y, walls, gridSize, gridEnabled);
+          setDrawingWall({ x1: x, y1: y });
+        } else {
+          let ex = wp.x, ey = wp.y;
+          if (shiftHeld) {
+            const { dx, dy } = snapAngle(ex - drawingWall.x1, ey - drawingWall.y1);
+            ex = drawingWall.x1 + dx;
+            ey = drawingWall.y1 + dy;
+          }
+          const { x: sx, y: sy } = snapToPoints(ex, ey, walls, gridSize, gridEnabled);
+          addWall({ id: nanoid(), x1: drawingWall.x1, y1: drawingWall.y1, x2: sx, y2: sy, thickness: 8 });
+          setDrawingWall({ x1: sx, y1: sy });
+        }
+        return;
+      }
+
+      if (activeTool === "select") {
+        // Check furniture first (reverse order for z-order)
+        for (const f of [...furniture].reverse()) {
+          if (isNearFurniture(wp.x, wp.y, f)) {
+            if (e.shiftKey) {
+              toggleSelectedObjectId(f.id);
+            } else {
+              if (!isSelected(f.id)) setSelectedObjectId(f.id);
+            }
+
+            // Check resize handle
+            const hs = 8 / zoom;
+            const cos = Math.cos((f.rotation * Math.PI) / 180);
+            const sin = Math.sin((f.rotation * Math.PI) / 180);
+            const cx = f.x + f.width / 2, cy = f.y + f.height / 2;
+            const seWorldX = cx + (f.width / 2) * cos - (f.height / 2) * sin;
+            const seWorldY = cy + (f.width / 2) * sin + (f.height / 2) * cos;
+            if (Math.abs(wp.x - seWorldX) < hs * 2 && Math.abs(wp.y - seWorldY) < hs * 2) {
+              setResizingFurniture({ id: f.id, origW: f.width, origH: f.height, origX: f.x, origY: f.y });
+              return;
+            }
+
+            setIsDragging(true);
+            setDragStart({ x: wp.x, y: wp.y });
+            setDragOffset({ x: wp.x - f.x, y: wp.y - f.y });
+            return;
+          }
+        }
+
+        // Check walls
+        for (const wall of [...walls].reverse()) {
+          const eps = 6 / zoom;
+          if (distance(wp.x, wp.y, wall.x1, wall.y1) < eps) {
+            if (!e.shiftKey) setSelectedObjectId(wall.id);
+            else toggleSelectedObjectId(wall.id);
+            setDragTarget({ type: "wall-endpoint", wallId: wall.id, endpoint: "start" });
+            return;
+          }
+          if (distance(wp.x, wp.y, wall.x2, wall.y2) < eps) {
+            if (!e.shiftKey) setSelectedObjectId(wall.id);
+            else toggleSelectedObjectId(wall.id);
+            setDragTarget({ type: "wall-endpoint", wallId: wall.id, endpoint: "end" });
+            return;
+          }
+          if (isNearWall(wp.x, wp.y, wall, 8 / zoom)) {
+            if (e.shiftKey) {
+              toggleSelectedObjectId(wall.id);
+            } else {
+              if (!isSelected(wall.id)) setSelectedObjectId(wall.id);
+            }
+            setIsDragging(true);
+            setDragStart({ x: wp.x, y: wp.y });
+            return;
+          }
+        }
+
+        // Clicked on empty space — start marquee
+        if (!e.shiftKey) setSelectedObjectIds([]);
+        isMarqueeRef.current = true;
+        setMarquee({ startX: wp.x, startY: wp.y, endX: wp.x, endY: wp.y });
+      }
+    },
+    [
+      activeTool, drawingWall, walls, furniture, gridSize, gridEnabled, shiftHeld,
+      panOffset, zoom, addWall, setSelectedObjectId, setSelectedObjectIds,
+      toggleSelectedObjectId, isSelected, getCanvasPos, toWorld,
+    ]
+  );
+
+  const handleMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      const cp = getCanvasPos(e);
+      const wp = toWorld(cp.x, cp.y);
+      setMousePos(wp);
+
+      if (isPanning) {
+        setPanOffset({ x: panStartOffset.x + (e.clientX - panStart.x), y: panStartOffset.y + (e.clientY - panStart.y) });
+        return;
+      }
+
+      // Right-click drag: move wall(s)
+      if (rightDragWallId) {
+        const dx = wp.x - rightDragStart.x;
+        const dy = wp.y - rightDragStart.y;
+        if (!rightDidDragRef.current && (Math.abs(dx) > 3 / zoom || Math.abs(dy) > 3 / zoom)) {
+          rightDidDragRef.current = true;
+        }
+        if (rightDidDragRef.current) {
+          setRightDragStart({ x: wp.x, y: wp.y });
+          // Move this wall + all other selected walls together
+          const idsToMove = selectedObjectIds.includes(rightDragWallId)
+            ? selectedObjectIds
+            : [rightDragWallId];
+          for (const id of idsToMove) {
+            const wall = walls.find((w) => w.id === id);
+            if (wall) updateWall(wall.id, { x1: wall.x1 + dx, y1: wall.y1 + dy, x2: wall.x2 + dx, y2: wall.y2 + dy });
+          }
+        }
+        return;
+      }
+
+      if (isMarqueeRef.current && marquee) {
+        setMarquee((prev) => prev ? { ...prev, endX: wp.x, endY: wp.y } : null);
+        return;
+      }
+
+      if (resizingFurniture) {
+        const newW = Math.max(20, wp.x - resizingFurniture.origX);
+        const newH = Math.max(20, wp.y - resizingFurniture.origY);
+        updateFurniture(resizingFurniture.id, { width: newW, height: newH });
+        return;
+      }
+
+      if (isDragging && selectedObjectIds.length > 0) {
+        const dx = wp.x - dragStart.x;
+        const dy = wp.y - dragStart.y;
+        setDragStart({ x: wp.x, y: wp.y });
+
+        // Move all selected objects together
+        for (const id of selectedObjectIds) {
+          const f = furniture.find((fi) => fi.id === id);
+          if (f) {
+            updateFurniture(f.id, { x: f.x + dx, y: f.y + dy });
+          }
+          const wall = walls.find((w) => w.id === id);
+          if (wall) {
+            updateWall(wall.id, { x1: wall.x1 + dx, y1: wall.y1 + dy, x2: wall.x2 + dx, y2: wall.y2 + dy });
+          }
+        }
+        return;
+      }
+
+      if (dragTarget) {
+        const wall = walls.find((w) => w.id === dragTarget.wallId);
+        if (!wall) return;
+        const { x, y } = snapToPoints(wp.x, wp.y, walls, gridSize, gridEnabled, [wall.id]);
+        if (dragTarget.endpoint === "start") updateWall(wall.id, { x1: x, y1: y });
+        else updateWall(wall.id, { x2: x, y2: y });
+      }
+    },
+    [
+      isPanning, panStart, panStartOffset, isDragging, selectedObjectIds,
+      furniture, walls, dragStart, dragOffset, dragTarget, resizingFurniture,
+      marquee, gridSize, gridEnabled, updateFurniture, updateWall, getCanvasPos, toWorld,
+      rightDragWallId, rightDragStart, zoom,
+    ]
+  );
+
+  const handleMouseUp = useCallback(() => {
+    if (isMarqueeRef.current && marquee) {
+      const rect = normalizeRect(marquee.startX, marquee.startY, marquee.endX, marquee.endY);
+      const newIds: string[] = [];
+      if (rect.w > 3 || rect.h > 3) {
+        for (const wall of walls) { if (wallInRect(wall, rect)) newIds.push(wall.id); }
+        for (const f of furniture) { if (furnitureInRect(f, rect)) newIds.push(f.id); }
+        if (shiftHeld) {
+          setSelectedObjectIds([...new Set([...selectedObjectIds, ...newIds])]);
+        } else {
+          setSelectedObjectIds(newIds);
+        }
+      }
+    }
+    setIsDragging(false);
+    setDragTarget(null);
+    setIsPanning(false);
+    setResizingFurniture(null);
+    isMarqueeRef.current = false;
+    setMarquee(null);
+    setRightDragWallId(null);
+  }, [marquee, walls, furniture, shiftHeld, selectedObjectIds, setSelectedObjectIds]);
+
+  const handleContextMenu = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      e.preventDefault();
+
+      // If we dragged with right-click, suppress context menu
+      if (rightDidDragRef.current) {
+        rightDidDragRef.current = false;
+        setRightDragWallId(null);
+        return;
+      }
+
+      const cp = getCanvasPos(e);
+      const wp = toWorld(cp.x, cp.y);
+      for (const f of [...furniture].reverse()) {
+        if (isNearFurniture(wp.x, wp.y, f)) {
+          setContextMenu({ x: cp.x, y: cp.y, type: "furniture", id: f.id });
+          if (!isSelected(f.id)) setSelectedObjectId(f.id);
+          return;
+        }
+      }
+      for (const wall of [...walls].reverse()) {
+        if (isNearWall(wp.x, wp.y, wall, 8 / zoom)) {
+          setContextMenu({ x: cp.x, y: cp.y, type: "wall", id: wall.id });
+          if (!isSelected(wall.id)) setSelectedObjectId(wall.id);
+          return;
+        }
+      }
+      // Empty space — show canvas menu if background image exists
+      if (backgroundImage) {
+        setContextMenu({ x: cp.x, y: cp.y, type: "canvas", id: "" });
+      } else {
+        setContextMenu(null);
+      }
+    },
+    [furniture, walls, zoom, backgroundImage, isSelected, getCanvasPos, toWorld, setSelectedObjectId]
+  );
+
+  const handleDoubleClick = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      const cp = getCanvasPos(e);
+      const wp = toWorld(cp.x, cp.y);
+      for (const wall of [...walls].reverse()) {
+        if (isNearWall(wp.x, wp.y, wall, 10 / zoom)) {
+          const currentLen = (distance(wall.x1, wall.y1, wall.x2, wall.y2) * scale).toFixed(3);
+          const midScreen = {
+            x: ((wall.x1 + wall.x2) / 2) * zoom + panOffset.x,
+            y: ((wall.y1 + wall.y2) / 2) * zoom + panOffset.y,
+          };
+          setSelectedObjectId(wall.id);
+          setWallLengthEdit({ wallId: wall.id, screenX: midScreen.x, screenY: midScreen.y, currentLength: currentLen });
+          setTimeout(() => wallLengthInputRef.current?.select(), 30);
+          return;
+        }
+      }
+    },
+    [walls, zoom, panOffset, scale, getCanvasPos, toWorld, setSelectedObjectId]
+  );
+
+  const applyWallLengthEdit = useCallback(() => {
+    if (!wallLengthEdit) return;
+    const wall = walls.find((w) => w.id === wallLengthEdit.wallId);
+    if (!wall) { setWallLengthEdit(null); return; }
+    const newLenM = parseFloat(wallLengthEdit.currentLength);
+    if (isNaN(newLenM) || newLenM <= 0) { setWallLengthEdit(null); return; }
+    const newPx = newLenM / scale;
+    const angle = Math.atan2(wall.y2 - wall.y1, wall.x2 - wall.x1);
+    updateWall(wall.id, { x2: wall.x1 + Math.cos(angle) * newPx, y2: wall.y1 + Math.sin(angle) * newPx });
+    setWallLengthEdit(null);
+  }, [wallLengthEdit, walls, scale, updateWall]);
+
+  const handleWheel = useCallback(
+    (e: React.WheelEvent<HTMLCanvasElement>) => {
+      e.preventDefault();
+      const cp = getCanvasPos(e);
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      const newZoom = Math.min(Math.max(zoom * factor, 0.1), 10);
+      const wx = (cp.x - panOffset.x) / zoom;
+      const wy = (cp.y - panOffset.y) / zoom;
+      setPanOffset({ x: cp.x - wx * newZoom, y: cp.y - wy * newZoom });
+      setZoom(newZoom);
+    },
+    [zoom, panOffset, getCanvasPos]
+  );
+
+  return (
+    <div ref={containerRef} className="relative w-full h-full overflow-hidden bg-gray-50">
+      <canvas
+        ref={canvasRef}
+        className="block w-full h-full"
+        style={{
+          cursor: activeTool === "wall" ? "crosshair" : isPanning ? "grabbing" : isMarqueeRef.current ? "crosshair" : "default",
+        }}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onDoubleClick={handleDoubleClick}
+        onContextMenu={handleContextMenu}
+        onWheel={handleWheel}
+      />
+
+      {/* Inline wall length editor */}
+      {wallLengthEdit && (
+        <div
+          className="absolute z-50"
+          style={{ left: wallLengthEdit.screenX, top: wallLengthEdit.screenY, transform: "translate(-50%, -140%)" }}
+        >
+          <div className="bg-white border border-blue-400 rounded-lg shadow-xl px-2 py-1.5 flex items-center gap-2 min-w-[180px]">
+            <div className="flex flex-col flex-1">
+              <span className="text-[10px] text-gray-400 font-medium mb-0.5 leading-none">벽 길이 (m)</span>
+              <input
+                ref={wallLengthInputRef}
+                autoFocus
+                type="number"
+                step="0.01"
+                min="0.01"
+                className="w-full text-sm font-semibold text-blue-700 outline-none bg-transparent border-b border-blue-300 pb-0.5"
+                value={wallLengthEdit.currentLength}
+                onChange={(e) => setWallLengthEdit((prev) => prev ? { ...prev, currentLength: e.target.value } : null)}
+                onKeyDown={(e) => { if (e.key === "Enter") applyWallLengthEdit(); if (e.key === "Escape") setWallLengthEdit(null); }}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <button className="text-[10px] bg-blue-500 text-white rounded px-2 py-0.5 font-medium hover:bg-blue-600" onClick={applyWallLengthEdit}>적용</button>
+              <button className="text-[10px] bg-gray-100 text-gray-500 rounded px-2 py-0.5 font-medium hover:bg-gray-200" onClick={() => setWallLengthEdit(null)}>취소</button>
+            </div>
+          </div>
+          <div className="w-2 h-2 bg-white border-b border-r border-blue-400 rotate-45 mx-auto -mt-1" />
+        </div>
+      )}
+
+      {/* Multi-select count badge */}
+      {selectedObjectIds.length > 1 && !wallLengthEdit && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 bg-blue-500 text-white text-xs font-medium px-3 py-1 rounded-full shadow-md pointer-events-none">
+          {selectedObjectIds.length}개 선택됨 · Del로 삭제
+        </div>
+      )}
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          type={contextMenu.type}
+          id={contextMenu.id}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
+    </div>
+  );
+}
