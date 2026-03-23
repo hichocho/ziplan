@@ -20,6 +20,13 @@ export interface Furniture {
 }
 
 export type Tool = "select" | "wall" | "furniture";
+export type ScaleUnit = "m" | "cm" | "mm";
+
+export function unitFactor(unit: ScaleUnit): number {
+  if (unit === "cm") return 100;
+  if (unit === "mm") return 1000;
+  return 1;
+}
 
 interface Snapshot {
   walls: Wall[];
@@ -30,6 +37,7 @@ const MAX_HISTORY = 50;
 
 export interface FloorPlanState {
   scale: number;
+  scaleUnit: ScaleUnit;
   walls: Wall[];
   furniture: Furniture[];
   activeTool: Tool;
@@ -45,6 +53,7 @@ export interface FloorPlanState {
   canUndo: boolean;
   canRedo: boolean;
   setScale: (scale: number) => void;
+  setScaleUnit: (unit: ScaleUnit) => void;
   addWall: (wall: Wall) => void;
   updateWall: (id: string, updates: Partial<Wall>) => void;
   removeWall: (id: string) => void;
@@ -88,6 +97,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
 
   return {
     scale: 0.01,
+    scaleUnit: "m" as ScaleUnit,
     walls: [],
     furniture: [],
     activeTool: "select",
@@ -104,6 +114,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
     canRedo: false,
 
     setScale: (scale) => set({ scale }),
+    setScaleUnit: (scaleUnit) => set({ scaleUnit }),
 
     addWall: (wall) => {
       const snap = snapshot();

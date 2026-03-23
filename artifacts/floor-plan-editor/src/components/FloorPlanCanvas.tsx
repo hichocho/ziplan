@@ -1,5 +1,5 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import { useFloorPlanStore, Wall, Furniture } from "../store/floorPlanStore";
+import { useFloorPlanStore, Wall, Furniture, unitFactor } from "../store/floorPlanStore";
 import {
   snapToPoints,
   snapAngle,
@@ -63,7 +63,10 @@ export default function FloorPlanCanvas() {
     deleteSelected,
     undo,
     redo,
+    scaleUnit,
   } = useFloorPlanStore();
+
+  const uFactor = unitFactor(scaleUnit);
 
   const isSelected = useCallback((id: string) => selectedObjectIds.includes(id), [selectedObjectIds]);
 
@@ -217,7 +220,7 @@ export default function FloorPlanCanvas() {
         }
       }
 
-      const len = distance(wall.x1, wall.y1, wall.x2, wall.y2) * scale;
+      const len = distance(wall.x1, wall.y1, wall.x2, wall.y2) * scale * uFactor;
       const mx = (wall.x1 + wall.x2) / 2;
       const my = (wall.y1 + wall.y2) / 2;
       const angle = Math.atan2(wall.y2 - wall.y1, wall.x2 - wall.x1);
@@ -227,7 +230,7 @@ export default function FloorPlanCanvas() {
       ctx.fillStyle = sel ? "#3b82f6" : "#64748b";
       ctx.font = `${11 / zoom}px Inter, sans-serif`;
       ctx.textAlign = "center";
-      ctx.fillText(`${len.toFixed(2)}m`, 0, -6 / zoom);
+      ctx.fillText(`${len.toFixed(2)}${scaleUnit}`, 0, -6 / zoom);
       ctx.restore();
       ctx.restore();
     }
@@ -615,7 +618,7 @@ export default function FloorPlanCanvas() {
       const wp = toWorld(cp.x, cp.y);
       for (const wall of [...walls].reverse()) {
         if (isNearWall(wp.x, wp.y, wall, 10 / zoom)) {
-          const currentLen = (distance(wall.x1, wall.y1, wall.x2, wall.y2) * scale).toFixed(3);
+          const currentLen = (distance(wall.x1, wall.y1, wall.x2, wall.y2) * scale * uFactor).toFixed(3);
           const midScreen = {
             x: ((wall.x1 + wall.x2) / 2) * zoom + panOffset.x,
             y: ((wall.y1 + wall.y2) / 2) * zoom + panOffset.y,
@@ -634,13 +637,14 @@ export default function FloorPlanCanvas() {
     if (!wallLengthEdit) return;
     const wall = walls.find((w) => w.id === wallLengthEdit.wallId);
     if (!wall) { setWallLengthEdit(null); return; }
-    const newLenM = parseFloat(wallLengthEdit.currentLength);
-    if (isNaN(newLenM) || newLenM <= 0) { setWallLengthEdit(null); return; }
+    const newLenInUnit = parseFloat(wallLengthEdit.currentLength);
+    if (isNaN(newLenInUnit) || newLenInUnit <= 0) { setWallLengthEdit(null); return; }
+    const newLenM = newLenInUnit / uFactor;
     const newPx = newLenM / scale;
     const angle = Math.atan2(wall.y2 - wall.y1, wall.x2 - wall.x1);
     updateWall(wall.id, { x2: wall.x1 + Math.cos(angle) * newPx, y2: wall.y1 + Math.sin(angle) * newPx });
     setWallLengthEdit(null);
-  }, [wallLengthEdit, walls, scale, updateWall]);
+  }, [wallLengthEdit, walls, scale, uFactor, updateWall]);
 
   const handleWheel = useCallback(
     (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -680,7 +684,7 @@ export default function FloorPlanCanvas() {
         >
           <div className="bg-white border border-blue-400 rounded-lg shadow-xl px-2 py-1.5 flex items-center gap-2 min-w-[180px]">
             <div className="flex flex-col flex-1">
-              <span className="text-[10px] text-gray-400 font-medium mb-0.5 leading-none">벽 길이 (m)</span>
+              <span className="text-[10px] text-gray-400 font-medium mb-0.5 leading-none">벽 길이 ({scaleUnit})</span>
               <input
                 ref={wallLengthInputRef}
                 autoFocus
