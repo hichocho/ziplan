@@ -104,7 +104,7 @@ export default function FloorPlanCanvas() {
 
   // Context menu
   const [contextMenu, setContextMenu] = useState<{
-    x: number; y: number; type: "wall" | "furniture"; id: string;
+    x: number; y: number; type: "wall" | "furniture" | "canvas"; id: string;
   } | null>(null);
 
   // Inline wall length edit
@@ -538,9 +538,14 @@ export default function FloorPlanCanvas() {
           return;
         }
       }
-      setContextMenu(null);
+      // Empty space — show canvas menu if background image exists
+      if (backgroundImage) {
+        setContextMenu({ x: cp.x, y: cp.y, type: "canvas", id: "" });
+      } else {
+        setContextMenu(null);
+      }
     },
-    [furniture, walls, zoom, isSelected, getCanvasPos, toWorld, setSelectedObjectId]
+    [furniture, walls, zoom, backgroundImage, isSelected, getCanvasPos, toWorld, setSelectedObjectId]
   );
 
   const handleDoubleClick = useCallback(

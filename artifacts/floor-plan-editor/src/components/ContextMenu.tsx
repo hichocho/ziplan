@@ -5,14 +5,14 @@ import { distance } from "../lib/snapUtils";
 interface Props {
   x: number;
   y: number;
-  type: "wall" | "furniture";
+  type: "wall" | "furniture" | "canvas";
   id: string;
   onClose: () => void;
 }
 
 export default function ContextMenu({ x, y, type, id, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const { walls, furniture, updateWall, updateFurniture, removeWall, removeFurniture, setSelectedObjectId, scale } =
+  const { walls, furniture, updateWall, updateFurniture, removeWall, removeFurniture, setSelectedObjectId, setBackgroundImage, scale } =
     useFloorPlanStore();
   const [editMode, setEditMode] = useState<null | "wall-length" | "furniture-size" | "furniture-rotate">(null);
   const [inputVal, setInputVal] = useState("");
@@ -94,7 +94,16 @@ export default function ContextMenu({ x, y, type, id, onClose }: Props) {
       className="absolute z-50 bg-white border border-gray-200 rounded-lg shadow-lg py-1 min-w-[160px]"
       style={{ left: x, top: y }}
     >
-      {editMode === null && (
+      {editMode === null && type === "canvas" && (
+        <button
+          className="w-full text-left px-4 py-2 text-sm hover:bg-red-50 text-red-600"
+          onClick={() => { setBackgroundImage(null); onClose(); }}
+        >
+          배경 이미지 제거
+        </button>
+      )}
+
+      {editMode === null && type !== "canvas" && (
         <>
           {type === "wall" && (
             <button
