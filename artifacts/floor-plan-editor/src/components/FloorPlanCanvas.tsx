@@ -107,6 +107,11 @@ export default function FloorPlanCanvas() {
     x: number; y: number; type: "wall" | "furniture" | "canvas"; id: string;
   } | null>(null);
 
+  // Right-click drag to move wall(s)
+  const [rightDragWallId, setRightDragWallId] = useState<string | null>(null);
+  const [rightDragStart, setRightDragStart] = useState({ x: 0, y: 0 });
+  const rightDidDragRef = useRef(false); // true if mouse moved enough to count as drag
+
   // Inline wall length edit
   const [wallLengthEdit, setWallLengthEdit] = useState<{
     wallId: string; screenX: number; screenY: number; currentLength: string;
@@ -345,7 +350,22 @@ export default function FloorPlanCanvas() {
         setPanStartOffset({ ...panOffset });
         return;
       }
-      if (e.button === 2) return;
+      if (e.button === 2) {
+        // Right-click: check if over a wall to start right-drag-move
+        const cp2 = getCanvasPos(e);
+        const wp2 = toWorld(cp2.x, cp2.y);
+        for (const wall of [...walls].reverse()) {
+          if (isNearWall(wp2.x, wp2.y, wall, 10 / zoom)) {
+            // Select the wall if not already selected
+            if (!selectedObjectIds.includes(wall.id)) setSelectedObjectId(wall.id);
+            setRightDragWallId(wall.id);
+            setRightDragStart({ x: wp2.x, y: wp2.y });
+            rightDidDragRef.current = false;
+            return;
+          }
+        }
+        return;
+      }
 
       const cp = getCanvasPos(e);
       const wp = toWorld(cp.x, cp.y);
@@ -451,6 +471,27 @@ export default function FloorPlanCanvas() {
         return;
       }
 
+      // Right-click drag: move wall(s)
+      if (rightDragWallId) {
+        const dx = wp.x - rightDragStart.x;
+        const dy = wp.y - rightDragStart.y;
+        if (!rightDidDragRef.current && (Math.abs(dx) > 3 / zoom || Math.abs(dy) > 3 / zoom)) {
+          rightDidDragRef.current = true;
+        }
+        if (rightDidDragRef.current) {
+          setRightDragStart({ x: wp.x, y: wp.y });
+          // Move this wall + all other selected walls together
+          const idsToMove = selectedObjectIds.includes(rightDragWallId)
+            ? selectedObjectIds
+            : [rightDragWallId];
+          for (const id of idsToMove) {
+            const wall = walls.find((w) => w.id === id);
+            if (wall) updateWall(wall.id, { x1: wall.x1 + dx, y1: wall.y1 + dy, x2: wall.x2 + dx, y2: wall.y2 + dy });
+          }
+        }
+        return;
+      }
+
       if (isMarqueeRef.current && marquee) {
         setMarquee((prev) => prev ? { ...prev, endX: wp.x, endY: wp.y } : null);
         return;
@@ -494,6 +535,7 @@ export default function FloorPlanCanvas() {
       isPanning, panStart, panStartOffset, isDragging, selectedObjectIds,
       furniture, walls, dragStart, dragOffset, dragTarget, resizingFurniture,
       marquee, gridSize, gridEnabled, updateFurniture, updateWall, getCanvasPos, toWorld,
+      rightDragWallId, rightDragStart, zoom,
     ]
   );
 
@@ -517,11 +559,20 @@ export default function FloorPlanCanvas() {
     setResizingFurniture(null);
     isMarqueeRef.current = false;
     setMarquee(null);
+    setRightDragWallId(null);
   }, [marquee, walls, furniture, shiftHeld, selectedObjectIds, setSelectedObjectIds]);
 
   const handleContextMenu = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       e.preventDefault();
+
+      // If we dragged with right-click, suppress context menu
+      if (rightDidDragRef.current) {
+        rightDidDragRef.current = false;
+        setRightDragWallId(null);
+        return;
+      }
+
       const cp = getCanvasPos(e);
       const wp = toWorld(cp.x, cp.y);
       for (const f of [...furniture].reverse()) {
