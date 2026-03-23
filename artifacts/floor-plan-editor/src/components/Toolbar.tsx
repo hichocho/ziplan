@@ -9,14 +9,13 @@ import {
   Save,
   FolderOpen,
   Trash2,
-  Settings,
-  Plus,
   SlidersHorizontal,
 } from "lucide-react";
 
 interface Props {
   onAddFurniture: () => void;
   onSetScale: () => void;
+  onOpenFile: () => void;
 }
 
 const tools: { id: Tool; label: string; icon: React.ReactNode }[] = [
@@ -24,7 +23,7 @@ const tools: { id: Tool; label: string; icon: React.ReactNode }[] = [
   { id: "wall", label: "벽 그리기", icon: <Pencil size={18} /> },
 ];
 
-export default function Toolbar({ onAddFurniture, onSetScale }: Props) {
+export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile }: Props) {
   const {
     activeTool,
     setActiveTool,
@@ -35,12 +34,9 @@ export default function Toolbar({ onAddFurniture, onSetScale }: Props) {
     setBackgroundImage,
     setBackgroundOpacity,
     saveToJson,
-    loadFromJson,
     clearAll,
   } = useFloorPlanStore();
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const jsonInputRef = useRef<HTMLInputElement>(null);
   const bgInputRef = useRef<HTMLInputElement>(null);
 
   const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -51,17 +47,6 @@ export default function Toolbar({ onAddFurniture, onSetScale }: Props) {
       setBackgroundImage(ev.target?.result as string);
     };
     reader.readAsDataURL(file);
-    e.target.value = "";
-  };
-
-  const handleLoadJson = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      loadFromJson(ev.target?.result as string);
-    };
-    reader.readAsText(file);
     e.target.value = "";
   };
 
@@ -172,20 +157,13 @@ export default function Toolbar({ onAddFurniture, onSetScale }: Props) {
       </button>
 
       <button
-        title="JSON 불러오기"
-        onClick={() => jsonInputRef.current?.click()}
+        title="도면 가져오기 (이미지 붙여넣기 / AI 추출 / JSON)"
+        onClick={onOpenFile}
         className="flex flex-col items-center gap-0.5 px-2 py-2 rounded-lg text-xs text-gray-600 hover:bg-gray-100 transition-all"
       >
         <FolderOpen size={18} />
         <span className="text-[10px]">열기</span>
       </button>
-      <input
-        ref={jsonInputRef}
-        type="file"
-        accept=".json"
-        className="hidden"
-        onChange={handleLoadJson}
-      />
 
       <button
         title="모두 지우기"

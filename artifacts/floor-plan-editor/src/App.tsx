@@ -4,10 +4,12 @@ import Toolbar from "./components/Toolbar";
 import StatusBar from "./components/StatusBar";
 import ScaleDialog from "./components/ScaleDialog";
 import FurnitureDialog from "./components/FurnitureDialog";
+import OpenDialog from "./components/OpenDialog";
 
 export default function App() {
   const [scaleOpen, setScaleOpen] = useState(false);
   const [furnitureOpen, setFurnitureOpen] = useState(false);
+  const [openDialogVisible, setOpenDialogVisible] = useState(false);
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-gray-50">
@@ -34,7 +36,7 @@ export default function App() {
         </div>
         <div className="h-4 w-px bg-gray-200 mx-1" />
         <p className="text-xs text-gray-400">
-          배경 이미지를 업로드하고 벽과 가구를 추가하세요
+          도면 이미지를 붙여넣거나 벽과 가구를 직접 추가하세요
         </p>
       </header>
 
@@ -42,6 +44,7 @@ export default function App() {
         <Toolbar
           onAddFurniture={() => setFurnitureOpen(true)}
           onSetScale={() => setScaleOpen(true)}
+          onOpenFile={() => setOpenDialogVisible(true)}
         />
         <main className="flex-1 relative overflow-hidden">
           <FloorPlanCanvas />
@@ -52,6 +55,7 @@ export default function App() {
 
       <ScaleDialog open={scaleOpen} onClose={() => setScaleOpen(false)} />
       <FurnitureDialog open={furnitureOpen} onClose={() => setFurnitureOpen(false)} />
+      {openDialogVisible && <OpenDialog onClose={() => setOpenDialogVisible(false)} />}
     </div>
   );
 }
