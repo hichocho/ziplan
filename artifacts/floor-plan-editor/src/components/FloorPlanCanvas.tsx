@@ -68,6 +68,14 @@ export default function FloorPlanCanvas() {
     id: string;
   } | null>(null);
 
+  const [wallLengthEdit, setWallLengthEdit] = useState<{
+    wallId: string;
+    screenX: number;
+    screenY: number;
+    currentLength: string;
+  } | null>(null);
+  const wallLengthInputRef = useRef<HTMLInputElement>(null);
+
   const bgImageRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
@@ -322,6 +330,7 @@ export default function FloorPlanCanvas() {
       if (e.key === "Escape") {
         setDrawingWall(null);
         setSelectedObjectId(null);
+        setWallLengthEdit(null);
       }
       if (
         (e.key === "Delete" || e.key === "Backspace") &&
@@ -363,6 +372,7 @@ export default function FloorPlanCanvas() {
       const wp = toWorld(cp.x, cp.y);
 
       setContextMenu(null);
+      setWallLengthEdit(null);
 
       if (activeTool === "wall") {
         if (!drawingWall) {
@@ -584,6 +594,50 @@ export default function FloorPlanCanvas() {
     [furniture, walls, zoom, getCanvasPos, toWorld, setSelectedObjectId]
   );
 
+  const handleDoubleClick = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      const cp = getCanvasPos(e);
+      const wp = toWorld(cp.x, cp.y);
+
+      for (const wall of [...walls].reverse()) {
+        if (isNearWall(wp.x, wp.y, wall, 10 / zoom)) {
+          const currentLen = (distance(wall.x1, wall.y1, wall.x2, wall.y2) * scale).toFixed(3);
+          const midWorldX = (wall.x1 + wall.x2) / 2;
+          const midWorldY = (wall.y1 + wall.y2) / 2;
+          const midScreen = {
+            x: midWorldX * zoom + panOffset.x,
+            y: midWorldY * zoom + panOffset.y,
+          };
+          setSelectedObjectId(wall.id);
+          setWallLengthEdit({
+            wallId: wall.id,
+            screenX: midScreen.x,
+            screenY: midScreen.y,
+            currentLength: currentLen,
+          });
+          setTimeout(() => wallLengthInputRef.current?.select(), 30);
+          return;
+        }
+      }
+    },
+    [walls, zoom, panOffset, scale, getCanvasPos, toWorld, setSelectedObjectId]
+  );
+
+  const applyWallLengthEdit = useCallback(() => {
+    if (!wallLengthEdit) return;
+    const wall = walls.find((w) => w.id === wallLengthEdit.wallId);
+    if (!wall) { setWallLengthEdit(null); return; }
+    const newLenM = parseFloat(wallLengthEdit.currentLength);
+    if (isNaN(newLenM) || newLenM <= 0) { setWallLengthEdit(null); return; }
+    const newPx = newLenM / scale;
+    const angle = Math.atan2(wall.y2 - wall.y1, wall.x2 - wall.x1);
+    updateWall(wall.id, {
+      x2: wall.x1 + Math.cos(angle) * newPx,
+      y2: wall.y1 + Math.sin(angle) * newPx,
+    });
+    setWallLengthEdit(null);
+  }, [wallLengthEdit, walls, scale, updateWall]);
+
   const handleWheel = useCallback(
     (e: React.WheelEvent<HTMLCanvasElement>) => {
       e.preventDefault();
@@ -617,9 +671,62 @@ export default function FloorPlanCanvas() {
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
+        onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
         onWheel={handleWheel}
       />
+
+      {wallLengthEdit && (
+        <div
+          className="absolute z-50"
+          style={{
+            left: wallLengthEdit.screenX,
+            top: wallLengthEdit.screenY,
+            transform: "translate(-50%, -140%)",
+          }}
+        >
+          <div className="bg-white border border-blue-400 rounded-lg shadow-xl px-2 py-1.5 flex items-center gap-2 min-w-[180px]">
+            <div className="flex flex-col flex-1">
+              <span className="text-[10px] text-gray-400 font-medium mb-0.5 leading-none">벽 길이 (m)</span>
+              <input
+                ref={wallLengthInputRef}
+                autoFocus
+                type="number"
+                step="0.01"
+                min="0.01"
+                className="w-full text-sm font-semibold text-blue-700 outline-none bg-transparent border-b border-blue-300 pb-0.5"
+                value={wallLengthEdit.currentLength}
+                onChange={(e) =>
+                  setWallLengthEdit((prev) =>
+                    prev ? { ...prev, currentLength: e.target.value } : null
+                  )
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") applyWallLengthEdit();
+                  if (e.key === "Escape") setWallLengthEdit(null);
+                }}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <button
+                className="text-[10px] bg-blue-500 text-white rounded px-2 py-0.5 font-medium hover:bg-blue-600"
+                onClick={applyWallLengthEdit}
+              >
+                적용
+              </button>
+              <button
+                className="text-[10px] bg-gray-100 text-gray-500 rounded px-2 py-0.5 font-medium hover:bg-gray-200"
+                onClick={() => setWallLengthEdit(null)}
+              >
+                취소
+              </button>
+            </div>
+          </div>
+          <div
+            className="w-2 h-2 bg-white border-b border-r border-blue-400 rotate-45 mx-auto -mt-1"
+          />
+        </div>
+      )}
 
       {contextMenu && (
         <ContextMenu
