@@ -6,13 +6,11 @@ import {
   ClipboardPaste,
   FolderOpen,
   X,
-  Wand2,
   CheckCircle2,
   AlertCircle,
   Loader2,
   ImageIcon,
   Cpu,
-  Sparkles,
 } from "lucide-react";
 
 interface Props {
@@ -20,14 +18,6 @@ interface Props {
 }
 
 type Tab = "paste" | "json";
-type ExtractMode = "local" | "ai";
-
-interface AiExtractedData {
-  walls: { x1: number; y1: number; x2: number; y2: number }[];
-  rooms: { label: string; cx: number; cy: number; w: number; h: number }[];
-  imageWidthMm?: number;
-  imageHeightMm?: number;
-}
 
 interface LocalExtractedData {
   walls: { x1: number; y1: number; x2: number; y2: number }[];
@@ -39,17 +29,11 @@ const CANVAS_H = 900;
 export default function OpenDialog({ onClose }: Props) {
   const [tab, setTab] = useState<Tab>("paste");
   const [pastedImage, setPastedImage] = useState<string | null>(null);
-  const [pastedMediaType, setPastedMediaType] = useState<string>("image/png");
   const [isDragOver, setIsDragOver] = useState(false);
 
-  // Shared extract state
-  const [extractMode, setExtractMode] = useState<ExtractMode | null>(null);
   const [extractState, setExtractState] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [extractError, setExtractError] = useState<string>("");
   const [progressMsg, setProgressMsg] = useState<string>("");
-
-  // Results
-  const [aiData, setAiData] = useState<AiExtractedData | null>(null);
   const [localData, setLocalData] = useState<LocalExtractedData | null>(null);
 
   const [jsonError, setJsonError] = useState<string>("");
@@ -57,8 +41,7 @@ export default function OpenDialog({ onClose }: Props) {
   const fileImgRef = useRef<HTMLInputElement>(null);
   const fileJsonRef = useRef<HTMLInputElement>(null);
 
-  const { loadFromJson, addWall, addFurniture, setBackgroundImage, setScale, clearAll } =
-    useFloorPlanStore();
+  const { loadFromJson, addWall, setBackgroundImage, clearAll } = useFloorPlanStore();
 
   // Paste listener
   useEffect(() => {
@@ -72,7 +55,6 @@ export default function OpenDialog({ onClose }: Props) {
           const reader = new FileReader();
           reader.onload = (ev) => {
             setPastedImage(ev.target?.result as string);
-            setPastedMediaType(item.type);
             resetExtract();
           };
           reader.readAsDataURL(file);
@@ -89,16 +71,13 @@ export default function OpenDialog({ onClose }: Props) {
     setExtractState("idle");
     setExtractError("");
     setProgressMsg("");
-    setAiData(null);
     setLocalData(null);
-    setExtractMode(null);
   };
 
   const loadImageFile = useCallback((file: File) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
       setPastedImage(ev.target?.result as string);
-      setPastedMediaType(file.type || "image/png");
       resetExtract();
     };
     reader.readAsDataURL(file);
@@ -142,13 +121,10 @@ export default function OpenDialog({ onClose }: Props) {
     onClose();
   };
 
-  // ── Local (OpenCV.js) extraction ──────────────────────────────────────
   const handleLocalExtract = async () => {
     if (!pastedImage) return;
-    setExtractMode("local");
     setExtractState("loading");
     setExtractError("");
-    setAiData(null);
     setLocalData(null);
 
     try {
@@ -179,72 +155,6 @@ export default function OpenDialog({ onClose }: Props) {
     onClose();
   };
 
-  // ── AI (Claude) extraction ─────────────────────────────────────────────
-  const handleAiExtract = async () => {
-    if (!pastedImage) return;
-    setExtractMode("ai");
-    setExtractState("loading");
-    setExtractError("");
-    setProgressMsg("Claude AI 분석 중...");
-    setAiData(null);
-    setLocalData(null);
-
-    try {
-      const base64 = pastedImage.split(",")[1];
-      const res = await fetch(`/api/extract-floor-plan`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageBase64: base64, mediaType: pastedMediaType }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || `HTTP ${res.status}`);
-      }
-      const data: AiExtractedData = await res.json();
-      setAiData(data);
-      setExtractState("success");
-    } catch (err: unknown) {
-      setExtractState("error");
-      setExtractError(err instanceof Error ? err.message : "알 수 없는 오류");
-    }
-  };
-
-  const applyAiExtracted = () => {
-    if (!aiData) return;
-    if (!confirm("현재 도면을 지우고 추출된 도면을 적용할까요?")) return;
-    clearAll();
-
-    const { imageWidthMm, imageHeightMm } = aiData;
-    if (imageWidthMm && imageHeightMm) {
-      const mPerPx = imageWidthMm / 1000 / CANVAS_W;
-      setScale(mPerPx);
-    }
-
-    for (const w of aiData.walls) {
-      addWall({
-        id: nanoid(),
-        x1: w.x1 * CANVAS_W,
-        y1: w.y1 * CANVAS_H,
-        x2: w.x2 * CANVAS_W,
-        y2: w.y2 * CANVAS_H,
-        thickness: 8,
-      });
-    }
-    for (const r of aiData.rooms) {
-      addFurniture({
-        id: nanoid(),
-        x: (r.cx - r.w / 2) * CANVAS_W,
-        y: (r.cy - r.h / 2) * CANVAS_H,
-        width: r.w * CANVAS_W,
-        height: r.h * CANVAS_H,
-        label: r.label,
-        rotation: 0,
-      });
-    }
-    if (pastedImage) setBackgroundImage(pastedImage);
-    onClose();
-  };
-
   const isLoading = extractState === "loading";
 
   return (
@@ -252,7 +162,7 @@ export default function OpenDialog({ onClose }: Props) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-white rounded-2xl shadow-2xl w-[700px] max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-2xl w-[640px] max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="text-lg font-bold text-gray-800">도면 가져오기</h2>
@@ -330,12 +240,12 @@ export default function OpenDialog({ onClose }: Props) {
                   <p className="text-xs font-medium text-blue-700 mb-1">사용 방법</p>
                   <ol className="text-xs text-blue-600 space-y-0.5 list-decimal list-inside">
                     <li>도면 이미지를 클립보드에 복사한 후 Ctrl+V로 붙여넣기</li>
-                    <li>아래 추출 방법 중 하나를 선택하세요</li>
+                    <li>아래에서 원하는 처리 방식을 선택하세요</li>
                   </ol>
                 </div>
               )}
 
-              {/* Extraction method buttons */}
+              {/* Action buttons */}
               {pastedImage && (
                 <div className="space-y-2">
                   {/* Background only */}
@@ -355,14 +265,14 @@ export default function OpenDialog({ onClose }: Props) {
                     onClick={handleLocalExtract}
                     disabled={isLoading}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm text-left transition-all border ${
-                      extractMode === "local" && extractState === "success"
+                      extractState === "success"
                         ? "border-emerald-300 bg-emerald-50"
                         : "border-indigo-200 bg-indigo-50 hover:bg-indigo-100"
                     } disabled:opacity-50`}
                   >
-                    {extractMode === "local" && isLoading ? (
+                    {isLoading ? (
                       <Loader2 size={18} className="text-indigo-500 shrink-0 animate-spin" />
-                    ) : extractMode === "local" && extractState === "success" ? (
+                    ) : extractState === "success" ? (
                       <CheckCircle2 size={18} className="text-emerald-500 shrink-0" />
                     ) : (
                       <Cpu size={18} className="text-indigo-500 shrink-0" />
@@ -370,42 +280,12 @@ export default function OpenDialog({ onClose }: Props) {
                     <div className="flex-1">
                       <div className="font-medium text-indigo-800 flex items-center gap-2">
                         로컬 처리로 벽 추출
-                        <span className="text-[10px] bg-indigo-100 text-indigo-600 px-1.5 py-0.5 rounded font-medium">무료 · API 불필요</span>
+                        <span className="text-[10px] bg-indigo-100 text-indigo-600 px-1.5 py-0.5 rounded font-medium">
+                          무료 · API 불필요
+                        </span>
                       </div>
                       <div className="text-xs text-indigo-600">
-                        {extractMode === "local" && isLoading
-                          ? progressMsg
-                          : "OpenCV.js로 엣지/선분 검출 — 브라우저에서 직접 처리"}
-                      </div>
-                    </div>
-                  </button>
-
-                  {/* AI extraction */}
-                  <button
-                    onClick={handleAiExtract}
-                    disabled={isLoading}
-                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm text-left transition-all border ${
-                      extractMode === "ai" && extractState === "success"
-                        ? "border-emerald-300 bg-emerald-50"
-                        : "border-violet-200 bg-violet-50 hover:bg-violet-100"
-                    } disabled:opacity-50`}
-                  >
-                    {extractMode === "ai" && isLoading ? (
-                      <Loader2 size={18} className="text-violet-500 shrink-0 animate-spin" />
-                    ) : extractMode === "ai" && extractState === "success" ? (
-                      <CheckCircle2 size={18} className="text-emerald-500 shrink-0" />
-                    ) : (
-                      <Sparkles size={18} className="text-violet-500 shrink-0" />
-                    )}
-                    <div className="flex-1">
-                      <div className="font-medium text-violet-800 flex items-center gap-2">
-                        Claude AI로 도면 추출
-                        <span className="text-[10px] bg-violet-100 text-violet-600 px-1.5 py-0.5 rounded font-medium">Replit 크레딧 사용</span>
-                      </div>
-                      <div className="text-xs text-violet-600">
-                        {extractMode === "ai" && isLoading
-                          ? progressMsg
-                          : "방 이름·치수까지 인식 — 더 정확하나 크레딧 소모"}
+                        {isLoading ? progressMsg : "OpenCV.js로 엣지/선분 검출 — 브라우저에서 직접 처리"}
                       </div>
                     </div>
                   </button>
@@ -424,11 +304,11 @@ export default function OpenDialog({ onClose }: Props) {
               )}
 
               {/* Local result */}
-              {extractMode === "local" && extractState === "success" && localData && (
+              {extractState === "success" && localData && (
                 <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3">
                   <div className="flex items-center gap-2 mb-2">
                     <CheckCircle2 size={16} className="text-emerald-600" />
-                    <p className="text-sm font-medium text-emerald-700">로컬 추출 완료</p>
+                    <p className="text-sm font-medium text-emerald-700">추출 완료</p>
                   </div>
                   <p className="text-xs text-emerald-700 mb-3">
                     벽 세그먼트 {localData.walls.length}개 검출됨
@@ -447,31 +327,6 @@ export default function OpenDialog({ onClose }: Props) {
                       도면에 적용하기
                     </button>
                   </div>
-                </div>
-              )}
-
-              {/* AI result */}
-              {extractMode === "ai" && extractState === "success" && aiData && (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3">
-                  <div className="flex items-center gap-2 mb-2">
-                    <CheckCircle2 size={16} className="text-emerald-600" />
-                    <p className="text-sm font-medium text-emerald-700">AI 추출 완료</p>
-                  </div>
-                  <div className="text-xs text-emerald-700 space-y-0.5 mb-3">
-                    <p>벽 세그먼트: {aiData.walls.length}개 · 방/공간: {aiData.rooms.length}개</p>
-                    {aiData.imageWidthMm && (
-                      <p>
-                        도면 크기: {(aiData.imageWidthMm / 1000).toFixed(1)}m ×{" "}
-                        {((aiData.imageHeightMm ?? 0) / 1000).toFixed(1)}m
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    onClick={applyAiExtracted}
-                    className="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-medium transition-colors"
-                  >
-                    도면에 적용하기
-                  </button>
                 </div>
               )}
             </div>
