@@ -32,7 +32,7 @@ export interface FloorPlanState {
   backgroundOpacity: number;
   scaleDialogOpen: boolean;
   furnitureDialogOpen: boolean;
-  selectedObjectId: string | null;
+  selectedObjectIds: string[];
   setScale: (scale: number) => void;
   addWall: (wall: Wall) => void;
   updateWall: (id: string, updates: Partial<Wall>) => void;
@@ -46,7 +46,10 @@ export interface FloorPlanState {
   setBackgroundOpacity: (opacity: number) => void;
   setScaleDialogOpen: (open: boolean) => void;
   setFurnitureDialogOpen: (open: boolean) => void;
+  setSelectedObjectIds: (ids: string[]) => void;
   setSelectedObjectId: (id: string | null) => void;
+  toggleSelectedObjectId: (id: string) => void;
+  deleteSelected: () => void;
   saveToJson: () => void;
   loadFromJson: (json: string) => void;
   clearAll: () => void;
@@ -63,7 +66,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   backgroundOpacity: 0.4,
   scaleDialogOpen: false,
   furnitureDialogOpen: false,
-  selectedObjectId: null,
+  selectedObjectIds: [],
 
   setScale: (scale) => set({ scale }),
   addWall: (wall) => set((s) => ({ walls: [...s.walls, wall] })),
@@ -72,7 +75,10 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       walls: s.walls.map((w) => (w.id === id ? { ...w, ...updates } : w)),
     })),
   removeWall: (id) =>
-    set((s) => ({ walls: s.walls.filter((w) => w.id !== id) })),
+    set((s) => ({
+      walls: s.walls.filter((w) => w.id !== id),
+      selectedObjectIds: s.selectedObjectIds.filter((sid) => sid !== id),
+    })),
   addFurniture: (f) => set((s) => ({ furniture: [...s.furniture, f] })),
   updateFurniture: (id, updates) =>
     set((s) => ({
@@ -81,14 +87,36 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       ),
     })),
   removeFurniture: (id) =>
-    set((s) => ({ furniture: s.furniture.filter((f) => f.id !== id) })),
+    set((s) => ({
+      furniture: s.furniture.filter((f) => f.id !== id),
+      selectedObjectIds: s.selectedObjectIds.filter((sid) => sid !== id),
+    })),
   setActiveTool: (activeTool) => set({ activeTool }),
   setGridEnabled: (gridEnabled) => set({ gridEnabled }),
   setBackgroundImage: (backgroundImage) => set({ backgroundImage }),
   setBackgroundOpacity: (backgroundOpacity) => set({ backgroundOpacity }),
   setScaleDialogOpen: (scaleDialogOpen) => set({ scaleDialogOpen }),
   setFurnitureDialogOpen: (furnitureDialogOpen) => set({ furnitureDialogOpen }),
-  setSelectedObjectId: (selectedObjectId) => set({ selectedObjectId }),
+  setSelectedObjectIds: (selectedObjectIds) => set({ selectedObjectIds }),
+  setSelectedObjectId: (id) =>
+    set({ selectedObjectIds: id ? [id] : [] }),
+  toggleSelectedObjectId: (id) =>
+    set((s) => ({
+      selectedObjectIds: s.selectedObjectIds.includes(id)
+        ? s.selectedObjectIds.filter((sid) => sid !== id)
+        : [...s.selectedObjectIds, id],
+    })),
+
+  deleteSelected: () => {
+    const { selectedObjectIds, walls, furniture } = get();
+    const wallIds = new Set(walls.map((w) => w.id));
+    const furnitureIds = new Set(furniture.map((f) => f.id));
+    set((s) => ({
+      walls: s.walls.filter((w) => !selectedObjectIds.includes(w.id)),
+      furniture: s.furniture.filter((f) => !selectedObjectIds.includes(f.id)),
+      selectedObjectIds: [],
+    }));
+  },
 
   saveToJson: () => {
     const { scale, walls, furniture } = get();
@@ -109,6 +137,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
         scale: data.scale ?? 0.01,
         walls: data.walls ?? [],
         furniture: data.furniture ?? [],
+        selectedObjectIds: [],
       });
     } catch (e) {
       console.error("Failed to load JSON", e);
@@ -120,6 +149,6 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       walls: [],
       furniture: [],
       backgroundImage: null,
-      selectedObjectId: null,
+      selectedObjectIds: [],
     }),
 }));
