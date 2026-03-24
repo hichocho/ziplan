@@ -38,7 +38,11 @@ function furnitureInRect(f: Furniture, rect: Rect): boolean {
   return f.x >= minX && f.x + f.width <= maxX && f.y >= minY && f.y + f.height <= maxY;
 }
 
-export default function FloorPlanCanvas() {
+interface CanvasProps {
+  fitToViewRef?: React.MutableRefObject<(() => void) | null>;
+}
+
+export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -322,6 +326,52 @@ export default function FloorPlanCanvas() {
 
   useEffect(() => { draw(); }, [draw]);
 
+  // Expose fitToView via ref
+  useEffect(() => {
+    if (!fitToViewRef) return;
+    fitToViewRef.current = () => {
+      const canvas = canvasRef.current;
+      const container = containerRef.current;
+      if (!canvas || !container) return;
+      const cw = container.clientWidth;
+      const ch = container.clientHeight;
+      const PADDING = 60;
+
+      // Collect all points from walls and furniture
+      const points: { x: number; y: number }[] = [];
+      for (const w of walls) {
+        points.push({ x: w.x1, y: w.y1 }, { x: w.x2, y: w.y2 });
+      }
+      for (const f of furniture) {
+        points.push({ x: f.x, y: f.y }, { x: f.x + f.width, y: f.y + f.height });
+      }
+
+      if (points.length === 0) {
+        // Nothing to fit — reset to origin
+        setPanOffset({ x: cw / 2, y: ch / 2 });
+        setZoom(1);
+        return;
+      }
+
+      const minX = Math.min(...points.map((p) => p.x));
+      const maxX = Math.max(...points.map((p) => p.x));
+      const minY = Math.min(...points.map((p) => p.y));
+      const maxY = Math.max(...points.map((p) => p.y));
+      const bw = maxX - minX || 1;
+      const bh = maxY - minY || 1;
+
+      const newZoom = Math.min(
+        (cw - PADDING * 2) / bw,
+        (ch - PADDING * 2) / bh,
+        5
+      );
+      const newPanX = (cw - bw * newZoom) / 2 - minX * newZoom;
+      const newPanY = (ch - bh * newZoom) / 2 - minY * newZoom;
+      setZoom(newZoom);
+      setPanOffset({ x: newPanX, y: newPanY });
+    };
+  }, [fitToViewRef, walls, furniture]);
+
   useEffect(() => {
     const handleResize = () => {
       const canvas = canvasRef.current;
@@ -356,12 +406,17 @@ export default function FloorPlanCanvas() {
         e.preventDefault();
         redo();
       }
+      if (e.key === "h" || e.key === "H") {
+        if (document.activeElement === document.body || (document.activeElement as HTMLElement)?.tagName === "CANVAS") {
+          fitToViewRef?.current?.();
+        }
+      }
     };
     const handleKeyUp = (e: KeyboardEvent) => { if (e.key === "Shift") setShiftHeld(false); };
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
     return () => { window.removeEventListener("keydown", handleKeyDown); window.removeEventListener("keyup", handleKeyUp); };
-  }, [deleteSelected, setSelectedObjectIds, undo, redo]);
+  }, [deleteSelected, setSelectedObjectIds, undo, redo, fitToViewRef]);
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {

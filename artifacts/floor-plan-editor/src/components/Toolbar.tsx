@@ -12,12 +12,14 @@ import {
   SlidersHorizontal,
   Undo2,
   Redo2,
+  Maximize2,
 } from "lucide-react";
 
 interface Props {
   onAddFurniture: () => void;
   onSetScale: () => void;
   onOpenFile: () => void;
+  onFitToView: () => void;
 }
 
 const tools: { id: Tool; label: string; icon: React.ReactNode }[] = [
@@ -25,7 +27,7 @@ const tools: { id: Tool; label: string; icon: React.ReactNode }[] = [
   { id: "wall", label: "벽 그리기", icon: <Pencil size={18} /> },
 ];
 
-export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile }: Props) {
+export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile, onFitToView }: Props) {
   const {
     activeTool,
     setActiveTool,
@@ -118,6 +120,15 @@ export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile }: Prop
       >
         <Redo2 size={18} />
         <span className="text-[10px]">앞으로</span>
+      </button>
+
+      <button
+        title="전체 도면 화면에 맞추기 (H)"
+        onClick={onFitToView}
+        className="flex flex-col items-center gap-0.5 px-2 py-2 rounded-lg text-xs text-gray-600 hover:bg-gray-100 transition-all"
+      >
+        <Maximize2 size={18} />
+        <span className="text-[10px]">전체보기</span>
       </button>
 
       <div className="border-t border-gray-100 my-1" />

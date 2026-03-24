@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import FloorPlanCanvas from "./components/FloorPlanCanvas";
 import Toolbar from "./components/Toolbar";
 import StatusBar from "./components/StatusBar";
@@ -10,6 +10,7 @@ export default function App() {
   const [scaleOpen, setScaleOpen] = useState(false);
   const [furnitureOpen, setFurnitureOpen] = useState(false);
   const [openDialogVisible, setOpenDialogVisible] = useState(false);
+  const fitToViewRef = useRef<() => void>(null);
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-gray-50">
@@ -45,9 +46,10 @@ export default function App() {
           onAddFurniture={() => setFurnitureOpen(true)}
           onSetScale={() => setScaleOpen(true)}
           onOpenFile={() => setOpenDialogVisible(true)}
+          onFitToView={() => fitToViewRef.current?.()}
         />
         <main className="flex-1 relative overflow-hidden">
-          <FloorPlanCanvas />
+          <FloorPlanCanvas fitToViewRef={fitToViewRef} />
         </main>
       </div>
 
