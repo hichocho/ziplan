@@ -55,6 +55,9 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     backgroundImage,
     backgroundOpacity,
     backgroundFlipped,
+    backgroundOffsetX,
+    backgroundOffsetY,
+    setBackgroundOffset,
     scale,
     selectedObjectIds,
     addWall,
@@ -123,6 +126,10 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
   const [rightDragWallId, setRightDragWallId] = useState<string | null>(null);
   const [rightDragStart, setRightDragStart] = useState({ x: 0, y: 0 });
   const rightDidDragRef = useRef(false); // true if mouse moved enough to count as drag
+
+  // Background image drag state
+  const [isDraggingBg, setIsDraggingBg] = useState(false);
+  const [bgDragStart, setBgDragStart] = useState({ wx: 0, wy: 0, ox: 0, oy: 0 });
 
   // Inline wall length edit
   const [wallLengthEdit, setWallLengthEdit] = useState<{
@@ -197,12 +204,14 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       else baseW = baseH * imgAspect;
       const drawW = baseW * zoom;
       const drawH = baseH * zoom;
+      const bx = panOffset.x + backgroundOffsetX * zoom;
+      const by = panOffset.y + backgroundOffsetY * zoom;
       if (backgroundFlipped) {
-        ctx.translate(panOffset.x + drawW, panOffset.y);
+        ctx.translate(bx + drawW, by);
         ctx.scale(-1, 1);
         ctx.drawImage(img, 0, 0, drawW, drawH);
       } else {
-        ctx.drawImage(img, panOffset.x, panOffset.y, drawW, drawH);
+        ctx.drawImage(img, bx, by, drawW, drawH);
       }
       ctx.globalAlpha = 1;
       ctx.restore();
@@ -324,7 +333,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     }
   }, [
     walls, furniture, drawingWall, mousePos, shiftHeld, panOffset, zoom,
-    gridEnabled, gridSize, backgroundOpacity, backgroundFlipped, selectedObjectIds, scale,
+    gridEnabled, gridSize, backgroundOpacity, backgroundFlipped, backgroundOffsetX, backgroundOffsetY, selectedObjectIds, scale,
     drawGrid, marquee, isSelected,
   ]);
 
@@ -527,7 +536,13 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
           }
         }
 
-        // Clicked on empty space — start marquee
+        // Clicked on empty space — drag background if present, else marquee
+        if (backgroundImage && !e.shiftKey) {
+          setIsDraggingBg(true);
+          setBgDragStart({ wx: wp.x, wy: wp.y, ox: backgroundOffsetX, oy: backgroundOffsetY });
+          setSelectedObjectIds([]);
+          return;
+        }
         if (!e.shiftKey) setSelectedObjectIds([]);
         isMarqueeRef.current = true;
         setMarquee({ startX: wp.x, startY: wp.y, endX: wp.x, endY: wp.y });
@@ -537,6 +552,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       activeTool, drawingWall, walls, furniture, gridSize, gridEnabled, shiftHeld,
       panOffset, zoom, addWall, setSelectedObjectId, setSelectedObjectIds,
       toggleSelectedObjectId, isSelected, getCanvasPos, toWorld,
+      backgroundImage, backgroundOffsetX, backgroundOffsetY,
     ]
   );
 
@@ -548,6 +564,14 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
 
       if (isPanning) {
         setPanOffset({ x: panStartOffset.x + (e.clientX - panStart.x), y: panStartOffset.y + (e.clientY - panStart.y) });
+        return;
+      }
+
+      // Background image drag
+      if (isDraggingBg) {
+        const dx = wp.x - bgDragStart.wx;
+        const dy = wp.y - bgDragStart.wy;
+        setBackgroundOffset(bgDragStart.ox + dx, bgDragStart.oy + dy);
         return;
       }
 
@@ -616,6 +640,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       furniture, walls, dragStart, dragOffset, dragTarget, resizingFurniture,
       marquee, gridSize, gridEnabled, updateFurniture, updateWall, getCanvasPos, toWorld,
       rightDragWallId, rightDragStart, zoom,
+      isDraggingBg, bgDragStart, setBackgroundOffset,
     ]
   );
 
@@ -640,6 +665,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     isMarqueeRef.current = false;
     setMarquee(null);
     setRightDragWallId(null);
+    setIsDraggingBg(false);
   }, [marquee, walls, furniture, shiftHeld, selectedObjectIds, setSelectedObjectIds]);
 
   const handleContextMenu = useCallback(
@@ -678,8 +704,16 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
           return;
         }
       }
+
+      // Double-click on empty space: snap background image to nearest grid point
+      if (backgroundImage && gridEnabled && gridSize > 0) {
+        const snappedX = Math.round(backgroundOffsetX / gridSize) * gridSize;
+        const snappedY = Math.round(backgroundOffsetY / gridSize) * gridSize;
+        setBackgroundOffset(snappedX, snappedY);
+      }
     },
-    [walls, zoom, panOffset, scale, uFactor, scaleUnit, getCanvasPos, toWorld, setSelectedObjectId]
+    [walls, zoom, panOffset, scale, uFactor, scaleUnit, getCanvasPos, toWorld, setSelectedObjectId,
+     backgroundImage, backgroundOffsetX, backgroundOffsetY, gridEnabled, gridSize, setBackgroundOffset]
   );
 
   const applyWallLengthEdit = useCallback(() => {
@@ -727,7 +761,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         ref={canvasRef}
         className="block w-full h-full"
         style={{
-          cursor: activeTool === "wall" ? "crosshair" : isPanning ? "grabbing" : isMarqueeRef.current ? "crosshair" : "default",
+          cursor: activeTool === "wall" ? "crosshair" : isPanning || isDraggingBg ? "grabbing" : isMarqueeRef.current ? "crosshair" : activeTool === "select" && backgroundImage ? "grab" : "default",
         }}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
