@@ -70,6 +70,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     redo,
     scaleUnit,
     setActiveTool,
+    setScale,
   } = useFloorPlanStore();
 
   const uFactor = unitFactor(scaleUnit);
@@ -125,7 +126,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
 
   // Inline wall length edit
   const [wallLengthEdit, setWallLengthEdit] = useState<{
-    wallId: string; screenX: number; screenY: number; currentLength: string;
+    wallId: string; screenX: number; screenY: number; currentLength: string; scaleMode: boolean;
   } | null>(null);
   const wallLengthInputRef = useRef<HTMLInputElement>(null);
 
@@ -669,7 +670,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
             y: ((wall.y1 + wall.y2) / 2) * zoom + panOffset.y,
           };
           setSelectedObjectId(wall.id);
-          setWallLengthEdit({ wallId: wall.id, screenX: midScreen.x, screenY: midScreen.y, currentLength: currentLen });
+          setWallLengthEdit({ wallId: wall.id, screenX: midScreen.x, screenY: midScreen.y, currentLength: currentLen, scaleMode: false });
           setTimeout(() => wallLengthInputRef.current?.select(), 30);
           return;
         }
@@ -684,12 +685,24 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     if (!wall) { setWallLengthEdit(null); return; }
     const newLenInUnit = parseFloat(wallLengthEdit.currentLength);
     if (isNaN(newLenInUnit) || newLenInUnit <= 0) { setWallLengthEdit(null); return; }
-    const newLenM = newLenInUnit / uFactor;
-    const newPx = newLenM / scale;
-    const angle = Math.atan2(wall.y2 - wall.y1, wall.x2 - wall.x1);
-    updateWall(wall.id, { x2: wall.x1 + Math.cos(angle) * newPx, y2: wall.y1 + Math.sin(angle) * newPx });
+
+    if (wallLengthEdit.scaleMode) {
+      // Calibrate global scale: this wall's pixel length → desired real-world length
+      const pixelLen = distance(wall.x1, wall.y1, wall.x2, wall.y2);
+      if (pixelLen > 0) {
+        const newLenM = newLenInUnit / uFactor;
+        const newScale = newLenM / pixelLen;
+        setScale(newScale);
+      }
+    } else {
+      // Only resize this wall
+      const newLenM = newLenInUnit / uFactor;
+      const newPx = newLenM / scale;
+      const angle = Math.atan2(wall.y2 - wall.y1, wall.x2 - wall.x1);
+      updateWall(wall.id, { x2: wall.x1 + Math.cos(angle) * newPx, y2: wall.y1 + Math.sin(angle) * newPx });
+    }
     setWallLengthEdit(null);
-  }, [wallLengthEdit, walls, scale, uFactor, updateWall]);
+  }, [wallLengthEdit, walls, scale, uFactor, updateWall, setScale]);
 
   const handleWheel = useCallback(
     (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -725,29 +738,60 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       {wallLengthEdit && (
         <div
           className="absolute z-50"
-          style={{ left: wallLengthEdit.screenX, top: wallLengthEdit.screenY, transform: "translate(-50%, -140%)" }}
+          style={{ left: wallLengthEdit.screenX, top: wallLengthEdit.screenY, transform: "translate(-50%, -100%) translateY(-12px)" }}
         >
-          <div className="bg-white border border-blue-400 rounded-lg shadow-xl px-2 py-1.5 flex items-center gap-2 min-w-[180px]">
-            <div className="flex flex-col flex-1">
-              <span className="text-[10px] text-gray-400 font-medium mb-0.5 leading-none">벽 길이 ({scaleUnit})</span>
+          <div className={`bg-white rounded-xl shadow-2xl overflow-hidden w-[220px] border ${wallLengthEdit.scaleMode ? "border-violet-400" : "border-blue-400"}`}>
+            {/* Mode toggle */}
+            <div className="flex text-[10px] font-semibold border-b border-gray-100">
+              <button
+                className={`flex-1 py-1.5 transition-colors ${!wallLengthEdit.scaleMode ? "bg-blue-500 text-white" : "text-gray-500 hover:bg-gray-50"}`}
+                onClick={() => setWallLengthEdit((p) => p ? { ...p, scaleMode: false } : null)}
+              >
+                이 벽만 수정
+              </button>
+              <button
+                className={`flex-1 py-1.5 transition-colors ${wallLengthEdit.scaleMode ? "bg-violet-500 text-white" : "text-gray-500 hover:bg-gray-50"}`}
+                onClick={() => setWallLengthEdit((p) => p ? { ...p, scaleMode: true } : null)}
+              >
+                전체 스케일 기준
+              </button>
+            </div>
+            {/* Input */}
+            <div className="px-3 py-2">
+              <span className="text-[10px] text-gray-400 font-medium">
+                {wallLengthEdit.scaleMode
+                  ? `이 벽의 실제 길이 (${scaleUnit}) — 전체 도면에 적용`
+                  : `벽 길이 (${scaleUnit})`}
+              </span>
               <input
                 ref={wallLengthInputRef}
                 autoFocus
                 type="number"
                 step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
                 min={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
-                className="w-full text-sm font-semibold text-blue-700 outline-none bg-transparent border-b border-blue-300 pb-0.5"
+                className={`w-full text-sm font-semibold outline-none bg-transparent border-b pb-0.5 mt-0.5 ${wallLengthEdit.scaleMode ? "text-violet-700 border-violet-300" : "text-blue-700 border-blue-300"}`}
                 value={wallLengthEdit.currentLength}
                 onChange={(e) => setWallLengthEdit((prev) => prev ? { ...prev, currentLength: e.target.value } : null)}
                 onKeyDown={(e) => { if (e.key === "Enter") applyWallLengthEdit(); if (e.key === "Escape") setWallLengthEdit(null); }}
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <button className="text-[10px] bg-blue-500 text-white rounded px-2 py-0.5 font-medium hover:bg-blue-600" onClick={applyWallLengthEdit}>적용</button>
-              <button className="text-[10px] bg-gray-100 text-gray-500 rounded px-2 py-0.5 font-medium hover:bg-gray-200" onClick={() => setWallLengthEdit(null)}>취소</button>
+            {/* Actions */}
+            <div className="flex gap-1.5 px-3 pb-2.5">
+              <button
+                className={`flex-1 py-1 rounded-lg text-[11px] font-semibold text-white transition-colors ${wallLengthEdit.scaleMode ? "bg-violet-500 hover:bg-violet-600" : "bg-blue-500 hover:bg-blue-600"}`}
+                onClick={applyWallLengthEdit}
+              >
+                {wallLengthEdit.scaleMode ? "스케일 적용" : "적용"}
+              </button>
+              <button
+                className="flex-1 py-1 rounded-lg text-[11px] font-medium bg-gray-100 text-gray-500 hover:bg-gray-200 transition-colors"
+                onClick={() => setWallLengthEdit(null)}
+              >
+                취소
+              </button>
             </div>
           </div>
-          <div className="w-2 h-2 bg-white border-b border-r border-blue-400 rotate-45 mx-auto -mt-1" />
+          <div className={`w-2.5 h-2.5 border-b border-r rotate-45 mx-auto -mt-1.5 bg-white ${wallLengthEdit.scaleMode ? "border-violet-400" : "border-blue-400"}`} />
         </div>
       )}
 
