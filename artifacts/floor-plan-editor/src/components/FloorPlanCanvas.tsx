@@ -50,6 +50,7 @@ export default function FloorPlanCanvas() {
     gridSize,
     backgroundImage,
     backgroundOpacity,
+    backgroundFlipped,
     scale,
     selectedObjectIds,
     addWall,
@@ -187,7 +188,13 @@ export default function FloorPlanCanvas() {
       let drawW = w * zoom, drawH = h * zoom;
       if (imgAspect > canvasAspect) drawH = drawW / imgAspect;
       else drawW = drawH * imgAspect;
-      ctx.drawImage(img, panOffset.x, panOffset.y, drawW, drawH);
+      if (backgroundFlipped) {
+        ctx.translate(panOffset.x + drawW, panOffset.y);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, 0, 0, drawW, drawH);
+      } else {
+        ctx.drawImage(img, panOffset.x, panOffset.y, drawW, drawH);
+      }
       ctx.globalAlpha = 1;
       ctx.restore();
     }
@@ -308,7 +315,7 @@ export default function FloorPlanCanvas() {
     }
   }, [
     walls, furniture, drawingWall, mousePos, shiftHeld, panOffset, zoom,
-    gridEnabled, gridSize, backgroundOpacity, selectedObjectIds, scale,
+    gridEnabled, gridSize, backgroundOpacity, backgroundFlipped, selectedObjectIds, scale,
     drawGrid, marquee, isSelected,
   ]);
 

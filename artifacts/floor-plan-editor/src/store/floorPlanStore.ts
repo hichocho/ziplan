@@ -45,6 +45,7 @@ export interface FloorPlanState {
   gridSize: number;
   backgroundImage: string | null;
   backgroundOpacity: number;
+  backgroundFlipped: boolean;
   scaleDialogOpen: boolean;
   furnitureDialogOpen: boolean;
   selectedObjectIds: string[];
@@ -64,6 +65,7 @@ export interface FloorPlanState {
   setGridEnabled: (enabled: boolean) => void;
   setBackgroundImage: (dataUrl: string | null) => void;
   setBackgroundOpacity: (opacity: number) => void;
+  setBackgroundFlipped: (flipped: boolean) => void;
   setScaleDialogOpen: (open: boolean) => void;
   setFurnitureDialogOpen: (open: boolean) => void;
   setSelectedObjectIds: (ids: string[]) => void;
@@ -105,6 +107,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
     gridSize: 50,
     backgroundImage: null,
     backgroundOpacity: 0.4,
+    backgroundFlipped: false,
     scaleDialogOpen: false,
     furnitureDialogOpen: false,
     selectedObjectIds: [],
@@ -166,8 +169,9 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
 
     setActiveTool: (activeTool) => set({ activeTool }),
     setGridEnabled: (gridEnabled) => set({ gridEnabled }),
-    setBackgroundImage: (backgroundImage) => set({ backgroundImage }),
+    setBackgroundImage: (backgroundImage) => set({ backgroundImage, backgroundFlipped: false }),
     setBackgroundOpacity: (backgroundOpacity) => set({ backgroundOpacity }),
+    setBackgroundFlipped: (backgroundFlipped) => set({ backgroundFlipped }),
     setScaleDialogOpen: (scaleDialogOpen) => set({ scaleDialogOpen }),
     setFurnitureDialogOpen: (furnitureDialogOpen) => set({ furnitureDialogOpen }),
     setSelectedObjectIds: (selectedObjectIds) => set({ selectedObjectIds }),
