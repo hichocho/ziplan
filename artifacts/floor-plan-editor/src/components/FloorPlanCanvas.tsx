@@ -699,7 +699,9 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
             y: ((wall.y1 + wall.y2) / 2) * zoom + panOffset.y,
           };
           setSelectedObjectId(wall.id);
-          setWallLengthEdit({ wallId: wall.id, screenX: midScreen.x, screenY: midScreen.y, currentLength: currentLen, scaleMode: false });
+          // Default to scale-calibration mode when a background floor plan image is loaded
+          const defaultScaleMode = backgroundImage != null;
+          setWallLengthEdit({ wallId: wall.id, screenX: midScreen.x, screenY: midScreen.y, currentLength: currentLen, scaleMode: defaultScaleMode });
           setTimeout(() => wallLengthInputRef.current?.select(), 30);
           return;
         }
@@ -781,13 +783,13 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
                 <button
                   className={`px-1.5 py-0.5 transition-colors ${!wallLengthEdit.scaleMode ? "bg-blue-500 text-white" : "text-gray-400 hover:bg-gray-50"}`}
                   onClick={() => setWallLengthEdit((p) => p ? { ...p, scaleMode: false } : null)}
-                  title="이 벽 길이만 수정"
-                >개별</button>
+                  title="벽 크기를 입력 길이로 직접 변경"
+                >크기변경</button>
                 <button
                   className={`px-1.5 py-0.5 transition-colors border-l border-gray-200 ${wallLengthEdit.scaleMode ? "bg-violet-500 text-white" : "text-gray-400 hover:bg-gray-50"}`}
                   onClick={() => setWallLengthEdit((p) => p ? { ...p, scaleMode: true } : null)}
-                  title="이 벽 기준으로 전체 스케일 보정"
-                >전체</button>
+                  title="벽 크기는 그대로, 스케일(비율)만 보정"
+                >스케일보정</button>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
@@ -811,9 +813,11 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
                 onClick={() => setWallLengthEdit(null)}
               >✕</button>
             </div>
-            {wallLengthEdit.scaleMode && (
-              <p className="text-[9px] text-violet-400 mt-1">전체 도면 비율이 함께 보정됩니다</p>
-            )}
+            <p className={`text-[9px] mt-1 ${wallLengthEdit.scaleMode ? "text-violet-400" : "text-blue-400"}`}>
+              {wallLengthEdit.scaleMode
+                ? "벽 크기 고정 → 스케일(1px=?m)만 보정"
+                : "스케일 고정 → 벽 크기를 직접 변경"}
+            </p>
           </div>
         </div>
       )}
