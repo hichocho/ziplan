@@ -61,6 +61,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     scale,
     selectedObjectIds,
     addWall,
+    addFurniture,
     updateWall,
     updateFurniture,
     setSelectedObjectId,
@@ -130,6 +131,9 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
   // Background image drag state
   const [isDraggingBg, setIsDraggingBg] = useState(false);
   const [bgDragStart, setBgDragStart] = useState({ wx: 0, wy: 0, ox: 0, oy: 0 });
+
+  // Copy/paste clipboard (in-memory only)
+  const clipboardRef = useRef<{ walls: Wall[]; furniture: Furniture[] } | null>(null);
 
   // Inline wall length edit
   const [wallLengthEdit, setWallLengthEdit] = useState<{
@@ -423,6 +427,39 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         if (document.activeElement === document.body || (document.activeElement as HTMLElement)?.tagName === "CANVAS") {
           fitToViewRef?.current?.();
         }
+      }
+      // Copy: Ctrl+C
+      if ((e.ctrlKey || e.metaKey) && e.key === "c") {
+        const activeTag = (document.activeElement as HTMLElement)?.tagName;
+        if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+        const ids = useFloorPlanStore.getState().selectedObjectIds;
+        const state = useFloorPlanStore.getState();
+        clipboardRef.current = {
+          walls: state.walls.filter((w) => ids.includes(w.id)).map((w) => ({ ...w })),
+          furniture: state.furniture.filter((f) => ids.includes(f.id)).map((f) => ({ ...f })),
+        };
+      }
+      // Paste: Ctrl+V
+      if ((e.ctrlKey || e.metaKey) && e.key === "v") {
+        const activeTag = (document.activeElement as HTMLElement)?.tagName;
+        if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+        const cb = clipboardRef.current;
+        if (!cb || (cb.walls.length === 0 && cb.furniture.length === 0)) return;
+        e.preventDefault();
+        const offset = 30; // world-unit offset for paste
+        const newIds: string[] = [];
+        const { addWall: aw, addFurniture: af } = useFloorPlanStore.getState();
+        for (const w of cb.walls) {
+          const id = nanoid();
+          newIds.push(id);
+          aw({ ...w, id, x1: w.x1 + offset, y1: w.y1 + offset, x2: w.x2 + offset, y2: w.y2 + offset });
+        }
+        for (const f of cb.furniture) {
+          const id = nanoid();
+          newIds.push(id);
+          af({ ...f, id, x: f.x + offset, y: f.y + offset });
+        }
+        useFloorPlanStore.getState().setSelectedObjectIds(newIds);
       }
     };
     const handleKeyUp = (e: KeyboardEvent) => { if (e.key === "Shift") setShiftHeld(false); };
