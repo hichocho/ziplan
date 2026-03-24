@@ -12,7 +12,6 @@ import {
   SlidersHorizontal,
   Undo2,
   Redo2,
-  FlipHorizontal2,
 } from "lucide-react";
 
 interface Props {
@@ -34,10 +33,8 @@ export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile }: Prop
     setGridEnabled,
     backgroundImage,
     backgroundOpacity,
-    backgroundFlipped,
     setBackgroundImage,
     setBackgroundOpacity,
-    setBackgroundFlipped,
     saveToJson,
     clearAll,
     undo,
@@ -167,35 +164,21 @@ export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile }: Prop
       />
 
       {backgroundImage && (
-        <>
-          <button
-            title="좌우 반전"
-            onClick={() => setBackgroundFlipped(!backgroundFlipped)}
-            className={`flex flex-col items-center gap-0.5 px-2 py-2 rounded-lg text-xs transition-all ${
-              backgroundFlipped
-                ? "bg-indigo-100 text-indigo-600"
-                : "text-gray-600 hover:bg-gray-100"
-            }`}
-          >
-            <FlipHorizontal2 size={18} />
-            <span className="text-[10px]">반전</span>
-          </button>
-          <div className="px-1">
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={backgroundOpacity}
-              onChange={(e) => setBackgroundOpacity(parseFloat(e.target.value))}
-              className="w-full h-1 accent-blue-500"
-              title="배경 투명도"
-            />
-            <div className="text-[9px] text-gray-400 text-center">
-              투명도 {Math.round(backgroundOpacity * 100)}%
-            </div>
+        <div className="px-1">
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={backgroundOpacity}
+            onChange={(e) => setBackgroundOpacity(parseFloat(e.target.value))}
+            className="w-full h-1 accent-blue-500"
+            title="배경 투명도"
+          />
+          <div className="text-[9px] text-gray-400 text-center">
+            투명도 {Math.round(backgroundOpacity * 100)}%
           </div>
-        </>
+        </div>
       )}
 
       <div className="border-t border-gray-100 my-1" />

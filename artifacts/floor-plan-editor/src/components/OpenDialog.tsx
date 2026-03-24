@@ -11,6 +11,7 @@ import {
   Loader2,
   ImageIcon,
   Cpu,
+  FlipHorizontal2,
 } from "lucide-react";
 
 interface Props {
@@ -41,7 +42,9 @@ export default function OpenDialog({ onClose }: Props) {
   const fileImgRef = useRef<HTMLInputElement>(null);
   const fileJsonRef = useRef<HTMLInputElement>(null);
 
-  const { loadFromJson, addWall, setBackgroundImage, clearAll } = useFloorPlanStore();
+  const { loadFromJson, addWall, setBackgroundImage, setBackgroundFlipped, clearAll } = useFloorPlanStore();
+
+  const [flipped, setFlipped] = useState(false);
 
   // Paste listener
   useEffect(() => {
@@ -72,6 +75,7 @@ export default function OpenDialog({ onClose }: Props) {
     setExtractError("");
     setProgressMsg("");
     setLocalData(null);
+    setFlipped(false);
   };
 
   const loadImageFile = useCallback((file: File) => {
@@ -118,6 +122,7 @@ export default function OpenDialog({ onClose }: Props) {
   const useAsBackground = () => {
     if (!pastedImage) return;
     setBackgroundImage(pastedImage);
+    setBackgroundFlipped(flipped);
     onClose();
   };
 
@@ -151,7 +156,10 @@ export default function OpenDialog({ onClose }: Props) {
         thickness: 8,
       });
     }
-    if (pastedImage) setBackgroundImage(pastedImage);
+    if (pastedImage) {
+      setBackgroundImage(pastedImage);
+      setBackgroundFlipped(flipped);
+    }
     onClose();
   };
 
@@ -215,7 +223,8 @@ export default function OpenDialog({ onClose }: Props) {
                     <img
                       src={pastedImage}
                       alt="붙여넣은 도면"
-                      className="w-full max-h-52 object-contain rounded-xl"
+                      className="w-full max-h-52 object-contain rounded-xl transition-transform duration-200"
+                      style={flipped ? { transform: "scaleX(-1)" } : undefined}
                     />
                     <button
                       className="absolute top-2 right-2 bg-white/90 hover:bg-white rounded-full p-1 shadow text-gray-500 hover:text-red-500 transition-colors"
@@ -248,6 +257,24 @@ export default function OpenDialog({ onClose }: Props) {
               {/* Action buttons */}
               {pastedImage && (
                 <div className="space-y-2">
+                  {/* Flip toggle */}
+                  <button
+                    onClick={() => setFlipped((f) => !f)}
+                    className={`w-full flex items-center gap-3 px-4 py-2.5 border rounded-lg text-sm transition-all text-left ${
+                      flipped
+                        ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                        : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    <FlipHorizontal2 size={18} className={flipped ? "text-indigo-500" : "text-gray-400"} />
+                    <span className="font-medium">좌우 반전</span>
+                    {flipped && (
+                      <span className="ml-auto text-xs bg-indigo-100 text-indigo-600 px-2 py-0.5 rounded-full font-medium">
+                        ON
+                      </span>
+                    )}
+                  </button>
+
                   {/* Background only */}
                   <button
                     onClick={useAsBackground}
