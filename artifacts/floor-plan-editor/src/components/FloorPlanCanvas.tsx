@@ -65,6 +65,7 @@ export default function FloorPlanCanvas() {
     undo,
     redo,
     scaleUnit,
+    setActiveTool,
   } = useFloorPlanStore();
 
   const uFactor = unitFactor(scaleUnit);
@@ -586,37 +587,18 @@ export default function FloorPlanCanvas() {
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       e.preventDefault();
 
-      // If we dragged with right-click, suppress context menu
+      // If we dragged with right-click, suppress and don't switch tool
       if (rightDidDragRef.current) {
         rightDidDragRef.current = false;
         setRightDragWallId(null);
         return;
       }
 
-      const cp = getCanvasPos(e);
-      const wp = toWorld(cp.x, cp.y);
-      for (const f of [...furniture].reverse()) {
-        if (isNearFurniture(wp.x, wp.y, f)) {
-          setContextMenu({ x: cp.x, y: cp.y, type: "furniture", id: f.id });
-          if (!isSelected(f.id)) setSelectedObjectId(f.id);
-          return;
-        }
-      }
-      for (const wall of [...walls].reverse()) {
-        if (isNearWall(wp.x, wp.y, wall, 8 / zoom)) {
-          setContextMenu({ x: cp.x, y: cp.y, type: "wall", id: wall.id });
-          if (!isSelected(wall.id)) setSelectedObjectId(wall.id);
-          return;
-        }
-      }
-      // Empty space — show canvas menu if background image exists
-      if (backgroundImage) {
-        setContextMenu({ x: cp.x, y: cp.y, type: "canvas", id: "" });
-      } else {
-        setContextMenu(null);
-      }
+      // Plain right-click → switch to select (move) tool
+      setContextMenu(null);
+      setActiveTool("select");
     },
-    [furniture, walls, zoom, backgroundImage, isSelected, getCanvasPos, toWorld, setSelectedObjectId]
+    [setActiveTool]
   );
 
   const handleDoubleClick = useCallback(
