@@ -738,60 +738,54 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       {wallLengthEdit && (
         <div
           className="absolute z-50"
-          style={{ left: wallLengthEdit.screenX, top: wallLengthEdit.screenY, transform: "translate(-50%, -100%) translateY(-12px)" }}
+          style={{ left: wallLengthEdit.screenX, top: wallLengthEdit.screenY, transform: "translate(-50%, -100%) translateY(-8px)" }}
         >
-          <div className={`bg-white rounded-xl shadow-2xl overflow-hidden w-[220px] border ${wallLengthEdit.scaleMode ? "border-violet-400" : "border-blue-400"}`}>
-            {/* Mode toggle */}
-            <div className="flex text-[10px] font-semibold border-b border-gray-100">
-              <button
-                className={`flex-1 py-1.5 transition-colors ${!wallLengthEdit.scaleMode ? "bg-blue-500 text-white" : "text-gray-500 hover:bg-gray-50"}`}
-                onClick={() => setWallLengthEdit((p) => p ? { ...p, scaleMode: false } : null)}
-              >
-                이 벽만 수정
-              </button>
-              <button
-                className={`flex-1 py-1.5 transition-colors ${wallLengthEdit.scaleMode ? "bg-violet-500 text-white" : "text-gray-500 hover:bg-gray-50"}`}
-                onClick={() => setWallLengthEdit((p) => p ? { ...p, scaleMode: true } : null)}
-              >
-                전체 스케일 기준
-              </button>
-            </div>
-            {/* Input */}
-            <div className="px-3 py-2">
-              <span className="text-[10px] text-gray-400 font-medium">
-                {wallLengthEdit.scaleMode
-                  ? `이 벽의 실제 길이 (${scaleUnit}) — 전체 도면에 적용`
-                  : `벽 길이 (${scaleUnit})`}
+          <div className={`bg-white rounded-lg shadow-xl border px-2 pt-1.5 pb-2 w-[190px] ${wallLengthEdit.scaleMode ? "border-violet-300" : "border-blue-300"}`}>
+            {/* Header: label + mode toggle */}
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[9px] text-gray-400 font-medium leading-none">
+                벽 길이 ({scaleUnit})
               </span>
+              <div className="flex rounded overflow-hidden border border-gray-200 text-[9px] font-semibold">
+                <button
+                  className={`px-1.5 py-0.5 transition-colors ${!wallLengthEdit.scaleMode ? "bg-blue-500 text-white" : "text-gray-400 hover:bg-gray-50"}`}
+                  onClick={() => setWallLengthEdit((p) => p ? { ...p, scaleMode: false } : null)}
+                  title="이 벽 길이만 수정"
+                >개별</button>
+                <button
+                  className={`px-1.5 py-0.5 transition-colors border-l border-gray-200 ${wallLengthEdit.scaleMode ? "bg-violet-500 text-white" : "text-gray-400 hover:bg-gray-50"}`}
+                  onClick={() => setWallLengthEdit((p) => p ? { ...p, scaleMode: true } : null)}
+                  title="이 벽 기준으로 전체 스케일 보정"
+                >전체</button>
+              </div>
+            </div>
+            {/* Input + action row */}
+            <div className="flex items-center gap-1.5">
               <input
                 ref={wallLengthInputRef}
                 autoFocus
                 type="number"
                 step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
                 min={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
-                className={`w-full text-sm font-semibold outline-none bg-transparent border-b pb-0.5 mt-0.5 ${wallLengthEdit.scaleMode ? "text-violet-700 border-violet-300" : "text-blue-700 border-blue-300"}`}
+                className={`flex-1 min-w-0 text-sm font-semibold outline-none bg-transparent border-b pb-0.5 ${wallLengthEdit.scaleMode ? "text-violet-700 border-violet-300" : "text-blue-700 border-blue-300"}`}
                 value={wallLengthEdit.currentLength}
                 onChange={(e) => setWallLengthEdit((prev) => prev ? { ...prev, currentLength: e.target.value } : null)}
                 onKeyDown={(e) => { if (e.key === "Enter") applyWallLengthEdit(); if (e.key === "Escape") setWallLengthEdit(null); }}
               />
-            </div>
-            {/* Actions */}
-            <div className="flex gap-1.5 px-3 pb-2.5">
               <button
-                className={`flex-1 py-1 rounded-lg text-[11px] font-semibold text-white transition-colors ${wallLengthEdit.scaleMode ? "bg-violet-500 hover:bg-violet-600" : "bg-blue-500 hover:bg-blue-600"}`}
+                className={`shrink-0 text-[10px] font-semibold text-white px-2 py-1 rounded transition-colors ${wallLengthEdit.scaleMode ? "bg-violet-500 hover:bg-violet-600" : "bg-blue-500 hover:bg-blue-600"}`}
                 onClick={applyWallLengthEdit}
-              >
-                {wallLengthEdit.scaleMode ? "스케일 적용" : "적용"}
-              </button>
+              >적용</button>
               <button
-                className="flex-1 py-1 rounded-lg text-[11px] font-medium bg-gray-100 text-gray-500 hover:bg-gray-200 transition-colors"
+                className="shrink-0 text-[10px] font-medium text-gray-400 hover:text-gray-600 px-1 py-1 transition-colors"
                 onClick={() => setWallLengthEdit(null)}
-              >
-                취소
-              </button>
+              >✕</button>
             </div>
+            {wallLengthEdit.scaleMode && (
+              <p className="text-[9px] text-violet-500 mt-1 leading-tight">전체 도면 비율이 함께 보정됩니다</p>
+            )}
           </div>
-          <div className={`w-2.5 h-2.5 border-b border-r rotate-45 mx-auto -mt-1.5 bg-white ${wallLengthEdit.scaleMode ? "border-violet-400" : "border-blue-400"}`} />
+          <div className={`w-2 h-2 border-b border-r rotate-45 mx-auto -mt-1 bg-white ${wallLengthEdit.scaleMode ? "border-violet-300" : "border-blue-300"}`} />
         </div>
       )}
 
