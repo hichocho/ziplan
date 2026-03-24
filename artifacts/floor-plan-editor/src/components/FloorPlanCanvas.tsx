@@ -191,9 +191,12 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       const img = bgImageRef.current;
       const imgAspect = img.width / img.height;
       const canvasAspect = w / h;
-      let drawW = w * zoom, drawH = h * zoom;
-      if (imgAspect > canvasAspect) drawH = drawW / imgAspect;
-      else drawW = drawH * imgAspect;
+      // Base size fits the canvas at zoom=1, then scale with zoom
+      let baseW = w, baseH = h;
+      if (imgAspect > canvasAspect) baseH = baseW / imgAspect;
+      else baseW = baseH * imgAspect;
+      const drawW = baseW * zoom;
+      const drawH = baseH * zoom;
       if (backgroundFlipped) {
         ctx.translate(panOffset.x + drawW, panOffset.y);
         ctx.scale(-1, 1);
