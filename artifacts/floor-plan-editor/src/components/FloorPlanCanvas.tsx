@@ -734,18 +734,12 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         onWheel={handleWheel}
       />
 
-      {/* Inline wall length editor */}
+      {/* Wall length editor — fixed top-right panel, never overlaps canvas */}
       {wallLengthEdit && (
-        <div
-          className="absolute z-50"
-          style={{ left: wallLengthEdit.screenX, top: wallLengthEdit.screenY, transform: "translate(-50%, -100%) translateY(-8px)" }}
-        >
-          <div className={`bg-white rounded-lg shadow-xl border px-2 pt-1.5 pb-2 w-[190px] ${wallLengthEdit.scaleMode ? "border-violet-300" : "border-blue-300"}`}>
-            {/* Header: label + mode toggle */}
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[9px] text-gray-400 font-medium leading-none">
-                벽 길이 ({scaleUnit})
-              </span>
+        <div className="absolute top-3 right-3 z-50">
+          <div className={`bg-white rounded-lg shadow-lg border px-3 py-2 w-[200px] ${wallLengthEdit.scaleMode ? "border-violet-300" : "border-blue-300"}`}>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] text-gray-500 font-medium">벽 길이 ({scaleUnit})</span>
               <div className="flex rounded overflow-hidden border border-gray-200 text-[9px] font-semibold">
                 <button
                   className={`px-1.5 py-0.5 transition-colors ${!wallLengthEdit.scaleMode ? "bg-blue-500 text-white" : "text-gray-400 hover:bg-gray-50"}`}
@@ -759,7 +753,6 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
                 >전체</button>
               </div>
             </div>
-            {/* Input + action row */}
             <div className="flex items-center gap-1.5">
               <input
                 ref={wallLengthInputRef}
@@ -767,7 +760,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
                 type="number"
                 step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
                 min={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
-                className={`flex-1 min-w-0 text-sm font-semibold outline-none bg-transparent border-b pb-0.5 ${wallLengthEdit.scaleMode ? "text-violet-700 border-violet-300" : "text-blue-700 border-blue-300"}`}
+                className={`flex-1 min-w-0 text-sm font-semibold outline-none border-b pb-0.5 bg-transparent ${wallLengthEdit.scaleMode ? "text-violet-700 border-violet-300" : "text-blue-700 border-blue-300"}`}
                 value={wallLengthEdit.currentLength}
                 onChange={(e) => setWallLengthEdit((prev) => prev ? { ...prev, currentLength: e.target.value } : null)}
                 onKeyDown={(e) => { if (e.key === "Enter") applyWallLengthEdit(); if (e.key === "Escape") setWallLengthEdit(null); }}
@@ -777,15 +770,14 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
                 onClick={applyWallLengthEdit}
               >적용</button>
               <button
-                className="shrink-0 text-[10px] font-medium text-gray-400 hover:text-gray-600 px-1 py-1 transition-colors"
+                className="shrink-0 text-[10px] text-gray-400 hover:text-gray-600 px-1 py-1"
                 onClick={() => setWallLengthEdit(null)}
               >✕</button>
             </div>
             {wallLengthEdit.scaleMode && (
-              <p className="text-[9px] text-violet-500 mt-1 leading-tight">전체 도면 비율이 함께 보정됩니다</p>
+              <p className="text-[9px] text-violet-400 mt-1">전체 도면 비율이 함께 보정됩니다</p>
             )}
           </div>
-          <div className={`w-2 h-2 border-b border-r rotate-45 mx-auto -mt-1 bg-white ${wallLengthEdit.scaleMode ? "border-violet-300" : "border-blue-300"}`} />
         </div>
       )}
 
