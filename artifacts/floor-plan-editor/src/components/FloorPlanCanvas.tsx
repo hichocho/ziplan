@@ -607,7 +607,8 @@ export default function FloorPlanCanvas() {
       const wp = toWorld(cp.x, cp.y);
       for (const wall of [...walls].reverse()) {
         if (isNearWall(wp.x, wp.y, wall, 10 / zoom)) {
-          const currentLen = (distance(wall.x1, wall.y1, wall.x2, wall.y2) * scale * uFactor).toFixed(3);
+          const decimals = scaleUnit === "mm" ? 0 : scaleUnit === "cm" ? 1 : 3;
+          const currentLen = (distance(wall.x1, wall.y1, wall.x2, wall.y2) * scale * uFactor).toFixed(decimals);
           const midScreen = {
             x: ((wall.x1 + wall.x2) / 2) * zoom + panOffset.x,
             y: ((wall.y1 + wall.y2) / 2) * zoom + panOffset.y,
@@ -619,7 +620,7 @@ export default function FloorPlanCanvas() {
         }
       }
     },
-    [walls, zoom, panOffset, scale, getCanvasPos, toWorld, setSelectedObjectId]
+    [walls, zoom, panOffset, scale, uFactor, scaleUnit, getCanvasPos, toWorld, setSelectedObjectId]
   );
 
   const applyWallLengthEdit = useCallback(() => {
@@ -678,8 +679,8 @@ export default function FloorPlanCanvas() {
                 ref={wallLengthInputRef}
                 autoFocus
                 type="number"
-                step="0.01"
-                min="0.01"
+                step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                min={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
                 className="w-full text-sm font-semibold text-blue-700 outline-none bg-transparent border-b border-blue-300 pb-0.5"
                 value={wallLengthEdit.currentLength}
                 onChange={(e) => setWallLengthEdit((prev) => prev ? { ...prev, currentLength: e.target.value } : null)}
