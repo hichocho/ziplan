@@ -1,0 +1,415 @@
+import { useState, useEffect } from "react";
+import { useFloorPlanStore, unitFactor } from "../store/floorPlanStore";
+
+function distance(x1: number, y1: number, x2: number, y2: number) {
+  return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+}
+
+function toDeg(rad: number) {
+  return (rad * 180) / Math.PI;
+}
+function toRad(deg: number) {
+  return (deg * Math.PI) / 180;
+}
+
+function fmt(n: number, decimals: number) {
+  return parseFloat(n.toFixed(decimals));
+}
+
+export default function PropertiesPanel() {
+  const {
+    walls,
+    furniture,
+    selectedObjectIds,
+    scale,
+    scaleUnit,
+    updateWall,
+    updateFurniture,
+    removeWall,
+    removeFurniture,
+  } = useFloorPlanStore();
+
+  const uFactor = unitFactor(scaleUnit);
+  const decimals = scaleUnit === "mm" ? 0 : scaleUnit === "cm" ? 1 : 3;
+
+  const selectedWalls = walls.filter((w) => selectedObjectIds.includes(w.id));
+  const selectedFurniture = furniture.filter((f) => selectedObjectIds.includes(f.id));
+  const total = selectedWalls.length + selectedFurniture.length;
+
+  // Single wall edit state
+  const singleWall = selectedWalls.length === 1 && selectedFurniture.length === 0 ? selectedWalls[0] : null;
+  const singleFurniture = selectedFurniture.length === 1 && selectedWalls.length === 0 ? selectedFurniture[0] : null;
+
+  // Wall local edit state
+  const [wallFields, setWallFields] = useState({ length: "", angle: "", thickness: "", x1: "", y1: "", x2: "", y2: "" });
+  const [furnitureFields, setFurnitureFields] = useState({ label: "", width: "", height: "", rotation: "", x: "", y: "" });
+
+  // Sync wall fields when selection changes
+  useEffect(() => {
+    if (!singleWall) return;
+    const w = singleWall;
+    const rawAngleDeg = toDeg(Math.atan2(w.y2 - w.y1, w.x2 - w.x1));
+    const len = fmt(distance(w.x1, w.y1, w.x2, w.y2) * scale * uFactor, decimals);
+    setWallFields({
+      length: String(len),
+      angle: String(fmt(rawAngleDeg, 1)),
+      thickness: String(w.thickness),
+      x1: String(fmt(w.x1 * scale * uFactor, decimals)),
+      y1: String(fmt(w.y1 * scale * uFactor, decimals)),
+      x2: String(fmt(w.x2 * scale * uFactor, decimals)),
+      y2: String(fmt(w.y2 * scale * uFactor, decimals)),
+    });
+  }, [singleWall?.id, singleWall?.x1, singleWall?.y1, singleWall?.x2, singleWall?.y2, singleWall?.thickness, scale, uFactor, decimals]);
+
+  // Sync furniture fields when selection changes
+  useEffect(() => {
+    if (!singleFurniture) return;
+    const f = singleFurniture;
+    setFurnitureFields({
+      label: f.label,
+      width: String(fmt(f.width * scale * uFactor, decimals)),
+      height: String(fmt(f.height * scale * uFactor, decimals)),
+      rotation: String(fmt(f.rotation, 1)),
+      x: String(fmt(f.x * scale * uFactor, decimals)),
+      y: String(fmt(f.y * scale * uFactor, decimals)),
+    });
+  }, [singleFurniture?.id, singleFurniture?.x, singleFurniture?.y, singleFurniture?.width, singleFurniture?.height, singleFurniture?.rotation, singleFurniture?.label, scale, uFactor, decimals]);
+
+  if (total === 0) return null;
+
+  // Apply wall edits
+  function applyWall() {
+    if (!singleWall) return;
+    const w = singleWall;
+    const lenVal = parseFloat(wallFields.length);
+    const angVal = parseFloat(wallFields.angle);
+    const thickVal = parseFloat(wallFields.thickness);
+    const updates: Partial<typeof w> = {};
+
+    if (!isNaN(thickVal) && thickVal > 0) updates.thickness = thickVal;
+
+    // Recompute end point from length + angle if changed
+    const currentLen = distance(w.x1, w.y1, w.x2, w.y2) * scale * uFactor;
+    const currentAngle = toDeg(Math.atan2(w.y2 - w.y1, w.x2 - w.x1));
+    const newLen = !isNaN(lenVal) && lenVal > 0 ? lenVal : currentLen;
+    const newAngle = !isNaN(angVal) ? angVal : currentAngle;
+    const newLenPx = newLen / uFactor / scale;
+    updates.x2 = w.x1 + Math.cos(toRad(newAngle)) * newLenPx;
+    updates.y2 = w.y1 + Math.sin(toRad(newAngle)) * newLenPx;
+
+    updateWall(w.id, updates);
+  }
+
+  // Apply furniture edits
+  function applyFurniture() {
+    if (!singleFurniture) return;
+    const f = singleFurniture;
+    const wVal = parseFloat(furnitureFields.width);
+    const hVal = parseFloat(furnitureFields.height);
+    const rotVal = parseFloat(furnitureFields.rotation);
+    const xVal = parseFloat(furnitureFields.x);
+    const yVal = parseFloat(furnitureFields.y);
+    const updates: Partial<typeof f> = { label: furnitureFields.label };
+    if (!isNaN(wVal) && wVal > 0) updates.width = wVal / uFactor / scale;
+    if (!isNaN(hVal) && hVal > 0) updates.height = hVal / uFactor / scale;
+    if (!isNaN(rotVal)) updates.rotation = rotVal;
+    if (!isNaN(xVal)) updates.x = xVal / uFactor / scale;
+    if (!isNaN(yVal)) updates.y = yVal / uFactor / scale;
+    updateFurniture(f.id, updates);
+  }
+
+  const inputClass = "w-full bg-gray-50 border border-gray-200 rounded px-2 py-1 text-xs text-gray-800 focus:outline-none focus:border-blue-400 focus:bg-white transition-colors";
+  const labelClass = "text-[10px] text-gray-400 font-medium uppercase tracking-wide mb-0.5";
+
+  return (
+    <aside className="w-52 bg-white border-l border-gray-200 flex flex-col overflow-y-auto shrink-0">
+      <div className="px-3 py-2 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
+        <span className="text-[11px] font-semibold text-gray-600 uppercase tracking-wide">속성</span>
+        {total > 1 && (
+          <span className="text-[10px] text-gray-400">{total}개 선택</span>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+
+        {/* ── Single Wall ── */}
+        {singleWall && (
+          <>
+            <div className="flex items-center gap-1.5 mb-1">
+              <div className="w-3 h-0.5 bg-blue-500 rounded" />
+              <span className="text-[11px] font-semibold text-gray-700">벽 (선)</span>
+            </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <p className={labelClass}>길이 ({scaleUnit})</p>
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={wallFields.length}
+                  step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                  onChange={(e) => setWallFields((p) => ({ ...p, length: e.target.value }))}
+                  onBlur={applyWall}
+                  onKeyDown={(e) => e.key === "Enter" && applyWall()}
+                />
+              </div>
+
+              <div>
+                <p className={labelClass}>각도 (°)</p>
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={wallFields.angle}
+                  step="0.5"
+                  onChange={(e) => setWallFields((p) => ({ ...p, angle: e.target.value }))}
+                  onBlur={applyWall}
+                  onKeyDown={(e) => e.key === "Enter" && applyWall()}
+                />
+              </div>
+
+              <div>
+                <p className={labelClass}>두께 (px)</p>
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={wallFields.thickness}
+                  step="1"
+                  min="1"
+                  onChange={(e) => setWallFields((p) => ({ ...p, thickness: e.target.value }))}
+                  onBlur={applyWall}
+                  onKeyDown={(e) => e.key === "Enter" && applyWall()}
+                />
+              </div>
+
+              <div className="border-t border-gray-100 pt-2">
+                <p className={labelClass}>시작점 ({scaleUnit})</p>
+                <div className="flex gap-1.5">
+                  <div className="flex-1">
+                    <p className="text-[9px] text-gray-400 mb-0.5">X</p>
+                    <input
+                      className={inputClass}
+                      type="number"
+                      value={wallFields.x1}
+                      step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                      onChange={(e) => setWallFields((p) => ({ ...p, x1: e.target.value }))}
+                      onBlur={() => {
+                        const v = parseFloat(wallFields.x1);
+                        if (!isNaN(v)) updateWall(singleWall.id, { x1: v / uFactor / scale });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          const v = parseFloat(wallFields.x1);
+                          if (!isNaN(v)) updateWall(singleWall.id, { x1: v / uFactor / scale });
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-[9px] text-gray-400 mb-0.5">Y</p>
+                    <input
+                      className={inputClass}
+                      type="number"
+                      value={wallFields.y1}
+                      step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                      onChange={(e) => setWallFields((p) => ({ ...p, y1: e.target.value }))}
+                      onBlur={() => {
+                        const v = parseFloat(wallFields.y1);
+                        if (!isNaN(v)) updateWall(singleWall.id, { y1: v / uFactor / scale });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          const v = parseFloat(wallFields.y1);
+                          if (!isNaN(v)) updateWall(singleWall.id, { y1: v / uFactor / scale });
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <p className={labelClass}>끝점 ({scaleUnit})</p>
+                <div className="flex gap-1.5">
+                  <div className="flex-1">
+                    <p className="text-[9px] text-gray-400 mb-0.5">X</p>
+                    <input
+                      className={inputClass}
+                      type="number"
+                      value={wallFields.x2}
+                      step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                      onChange={(e) => setWallFields((p) => ({ ...p, x2: e.target.value }))}
+                      onBlur={() => {
+                        const v = parseFloat(wallFields.x2);
+                        if (!isNaN(v)) updateWall(singleWall.id, { x2: v / uFactor / scale });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          const v = parseFloat(wallFields.x2);
+                          if (!isNaN(v)) updateWall(singleWall.id, { x2: v / uFactor / scale });
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-[9px] text-gray-400 mb-0.5">Y</p>
+                    <input
+                      className={inputClass}
+                      type="number"
+                      value={wallFields.y2}
+                      step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                      onChange={(e) => setWallFields((p) => ({ ...p, y2: e.target.value }))}
+                      onBlur={() => {
+                        const v = parseFloat(wallFields.y2);
+                        if (!isNaN(v)) updateWall(singleWall.id, { y2: v / uFactor / scale });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          const v = parseFloat(wallFields.y2);
+                          if (!isNaN(v)) updateWall(singleWall.id, { y2: v / uFactor / scale });
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => removeWall(singleWall.id)}
+                className="w-full text-[11px] font-medium text-red-500 hover:text-red-600 hover:bg-red-50 border border-red-200 hover:border-red-300 rounded py-1.5 transition-colors"
+              >
+                삭제
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* ── Single Furniture ── */}
+        {singleFurniture && (
+          <>
+            <div className="flex items-center gap-1.5 mb-1">
+              <div className="w-3 h-3 border border-blue-500 rounded-sm" />
+              <span className="text-[11px] font-semibold text-gray-700">가구</span>
+            </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <p className={labelClass}>이름</p>
+                <input
+                  className={inputClass}
+                  type="text"
+                  value={furnitureFields.label}
+                  onChange={(e) => setFurnitureFields((p) => ({ ...p, label: e.target.value }))}
+                  onBlur={applyFurniture}
+                  onKeyDown={(e) => e.key === "Enter" && applyFurniture()}
+                />
+              </div>
+
+              <div className="flex gap-1.5">
+                <div className="flex-1">
+                  <p className={labelClass}>너비 ({scaleUnit})</p>
+                  <input
+                    className={inputClass}
+                    type="number"
+                    value={furnitureFields.width}
+                    step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                    min="1"
+                    onChange={(e) => setFurnitureFields((p) => ({ ...p, width: e.target.value }))}
+                    onBlur={applyFurniture}
+                    onKeyDown={(e) => e.key === "Enter" && applyFurniture()}
+                  />
+                </div>
+                <div className="flex-1">
+                  <p className={labelClass}>높이 ({scaleUnit})</p>
+                  <input
+                    className={inputClass}
+                    type="number"
+                    value={furnitureFields.height}
+                    step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                    min="1"
+                    onChange={(e) => setFurnitureFields((p) => ({ ...p, height: e.target.value }))}
+                    onBlur={applyFurniture}
+                    onKeyDown={(e) => e.key === "Enter" && applyFurniture()}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <p className={labelClass}>회전 (°)</p>
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={furnitureFields.rotation}
+                  step="1"
+                  onChange={(e) => setFurnitureFields((p) => ({ ...p, rotation: e.target.value }))}
+                  onBlur={applyFurniture}
+                  onKeyDown={(e) => e.key === "Enter" && applyFurniture()}
+                />
+              </div>
+
+              <div className="border-t border-gray-100 pt-2">
+                <p className={labelClass}>위치 ({scaleUnit})</p>
+                <div className="flex gap-1.5">
+                  <div className="flex-1">
+                    <p className="text-[9px] text-gray-400 mb-0.5">X</p>
+                    <input
+                      className={inputClass}
+                      type="number"
+                      value={furnitureFields.x}
+                      step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                      onChange={(e) => setFurnitureFields((p) => ({ ...p, x: e.target.value }))}
+                      onBlur={applyFurniture}
+                      onKeyDown={(e) => e.key === "Enter" && applyFurniture()}
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-[9px] text-gray-400 mb-0.5">Y</p>
+                    <input
+                      className={inputClass}
+                      type="number"
+                      value={furnitureFields.y}
+                      step={scaleUnit === "mm" ? "1" : scaleUnit === "cm" ? "0.1" : "0.001"}
+                      onChange={(e) => setFurnitureFields((p) => ({ ...p, y: e.target.value }))}
+                      onBlur={applyFurniture}
+                      onKeyDown={(e) => e.key === "Enter" && applyFurniture()}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => removeFurniture(singleFurniture.id)}
+                className="w-full text-[11px] font-medium text-red-500 hover:text-red-600 hover:bg-red-50 border border-red-200 hover:border-red-300 rounded py-1.5 transition-colors"
+              >
+                삭제
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* ── Multi-select summary ── */}
+        {total > 1 && (
+          <div className="space-y-2.5">
+            {selectedWalls.length > 0 && (
+              <div className="bg-blue-50 rounded p-2">
+                <p className="text-[11px] font-medium text-blue-700">{selectedWalls.length}개 벽 선택됨</p>
+                <p className="text-[10px] text-blue-500 mt-0.5">
+                  총 길이: {fmt(
+                    selectedWalls.reduce((acc, w) => acc + distance(w.x1, w.y1, w.x2, w.y2) * scale * uFactor, 0),
+                    decimals
+                  )} {scaleUnit}
+                </p>
+              </div>
+            )}
+            {selectedFurniture.length > 0 && (
+              <div className="bg-purple-50 rounded p-2">
+                <p className="text-[11px] font-medium text-purple-700">{selectedFurniture.length}개 가구 선택됨</p>
+              </div>
+            )}
+            <p className="text-[10px] text-gray-400">Del 키로 선택 항목 삭제</p>
+          </div>
+        )}
+
+      </div>
+    </aside>
+  );
+}

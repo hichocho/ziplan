@@ -5,6 +5,7 @@ import StatusBar from "./components/StatusBar";
 import ScaleDialog from "./components/ScaleDialog";
 import FurnitureDialog from "./components/FurnitureDialog";
 import OpenDialog from "./components/OpenDialog";
+import PropertiesPanel from "./components/PropertiesPanel";
 
 export default function App() {
   const [scaleOpen, setScaleOpen] = useState(false);
@@ -51,6 +52,7 @@ export default function App() {
         <main className="flex-1 relative overflow-hidden">
           <FloorPlanCanvas fitToViewRef={fitToViewRef} />
         </main>
+        <PropertiesPanel />
       </div>
 
       <StatusBar />
