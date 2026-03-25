@@ -19,7 +19,16 @@ export interface Furniture {
   label: string;
 }
 
-export type Tool = "select" | "wall" | "furniture";
+export interface Label {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  fontSize: number;
+  color: string;
+}
+
+export type Tool = "select" | "wall" | "furniture" | "text";
 export type ScaleUnit = "m" | "cm" | "mm";
 
 export function unitFactor(unit: ScaleUnit): number {
@@ -31,6 +40,7 @@ export function unitFactor(unit: ScaleUnit): number {
 interface Snapshot {
   walls: Wall[];
   furniture: Furniture[];
+  labels: Label[];
 }
 
 const MAX_HISTORY = 50;
@@ -40,6 +50,7 @@ export interface FloorPlanState {
   scaleUnit: ScaleUnit;
   walls: Wall[];
   furniture: Furniture[];
+  labels: Label[];
   activeTool: Tool;
   gridEnabled: boolean;
   gridSize: number;
@@ -63,6 +74,9 @@ export interface FloorPlanState {
   addFurniture: (f: Furniture) => void;
   updateFurniture: (id: string, updates: Partial<Furniture>) => void;
   removeFurniture: (id: string) => void;
+  addLabel: (label: Label) => void;
+  updateLabel: (id: string, updates: Partial<Label>) => void;
+  removeLabel: (id: string) => void;
   setActiveTool: (tool: Tool) => void;
   setGridEnabled: (enabled: boolean) => void;
   setBackgroundImage: (dataUrl: string | null) => void;
@@ -88,6 +102,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
     return {
       walls: s.walls.map((w) => ({ ...w })),
       furniture: s.furniture.map((f) => ({ ...f })),
+      labels: s.labels.map((l) => ({ ...l })),
     };
   }
 
@@ -105,6 +120,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
     scaleUnit: "m" as ScaleUnit,
     walls: [],
     furniture: [],
+    labels: [],
     activeTool: "select",
     gridEnabled: true,
     gridSize: 50,
@@ -172,6 +188,29 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
       pushHistory(snap);
     },
 
+    addLabel: (label) => {
+      const snap = snapshot();
+      set((s) => ({ labels: [...s.labels, label] }));
+      pushHistory(snap);
+    },
+
+    updateLabel: (id, updates) => {
+      const snap = snapshot();
+      set((s) => ({
+        labels: s.labels.map((l) => (l.id === id ? { ...l, ...updates } : l)),
+      }));
+      pushHistory(snap);
+    },
+
+    removeLabel: (id) => {
+      const snap = snapshot();
+      set((s) => ({
+        labels: s.labels.filter((l) => l.id !== id),
+        selectedObjectIds: s.selectedObjectIds.filter((sid) => sid !== id),
+      }));
+      pushHistory(snap);
+    },
+
     setActiveTool: (activeTool) => set({ activeTool }),
     setGridEnabled: (gridEnabled) => set({ gridEnabled }),
     setBackgroundImage: (backgroundImage) => set({ backgroundImage, backgroundFlipped: false, backgroundOffsetX: 0, backgroundOffsetY: 0 }),
@@ -195,23 +234,26 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
       set((s) => ({
         walls: s.walls.filter((w) => !selectedObjectIds.includes(w.id)),
         furniture: s.furniture.filter((f) => !selectedObjectIds.includes(f.id)),
+        labels: s.labels.filter((l) => !selectedObjectIds.includes(l.id)),
         selectedObjectIds: [],
       }));
       pushHistory(snap);
     },
 
     undo: () => {
-      const { past, walls, furniture, future } = get();
+      const { past, walls, furniture, labels, future } = get();
       if (past.length === 0) return;
       const prev = past[past.length - 1];
       const newPast = past.slice(0, -1);
       const currentSnap: Snapshot = {
         walls: walls.map((w) => ({ ...w })),
         furniture: furniture.map((f) => ({ ...f })),
+        labels: labels.map((l) => ({ ...l })),
       };
       set({
         walls: prev.walls,
         furniture: prev.furniture,
+        labels: prev.labels ?? [],
         past: newPast,
         future: [currentSnap, ...future].slice(0, MAX_HISTORY),
         canUndo: newPast.length > 0,
@@ -221,17 +263,19 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
     },
 
     redo: () => {
-      const { future, walls, furniture, past } = get();
+      const { future, walls, furniture, labels, past } = get();
       if (future.length === 0) return;
       const next = future[0];
       const newFuture = future.slice(1);
       const currentSnap: Snapshot = {
         walls: walls.map((w) => ({ ...w })),
         furniture: furniture.map((f) => ({ ...f })),
+        labels: labels.map((l) => ({ ...l })),
       };
       set({
         walls: next.walls,
         furniture: next.furniture,
+        labels: next.labels ?? [],
         past: [...past, currentSnap].slice(-MAX_HISTORY),
         future: newFuture,
         canUndo: true,
@@ -241,8 +285,8 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
     },
 
     saveToJson: () => {
-      const { scale, walls, furniture } = get();
-      const data = JSON.stringify({ scale, walls, furniture }, null, 2);
+      const { scale, walls, furniture, labels } = get();
+      const data = JSON.stringify({ scale, walls, furniture, labels }, null, 2);
       const blob = new Blob([data], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -260,6 +304,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
           scale: data.scale ?? 0.01,
           walls: data.walls ?? [],
           furniture: data.furniture ?? [],
+          labels: data.labels ?? [],
           selectedObjectIds: [],
         });
         pushHistory(snap);
@@ -273,6 +318,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
       set({
         walls: [],
         furniture: [],
+        labels: [],
         backgroundImage: null,
         selectedObjectIds: [],
       });

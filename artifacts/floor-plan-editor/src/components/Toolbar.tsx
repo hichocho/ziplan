@@ -13,6 +13,7 @@ import {
   Undo2,
   Redo2,
   Maximize2,
+  Type,
 } from "lucide-react";
 
 interface Props {
@@ -25,6 +26,7 @@ interface Props {
 const tools: { id: Tool; label: string; icon: React.ReactNode }[] = [
   { id: "select", label: "선택", icon: <MousePointer2 size={18} /> },
   { id: "wall", label: "벽 그리기", icon: <Pencil size={18} /> },
+  { id: "text", label: "텍스트", icon: <Type size={18} /> },
 ];
 
 export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile, onFitToView }: Props) {

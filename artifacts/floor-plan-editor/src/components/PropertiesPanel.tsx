@@ -20,13 +20,16 @@ export default function PropertiesPanel() {
   const {
     walls,
     furniture,
+    labels,
     selectedObjectIds,
     scale,
     scaleUnit,
     updateWall,
     updateFurniture,
+    updateLabel,
     removeWall,
     removeFurniture,
+    removeLabel,
   } = useFloorPlanStore();
 
   const uFactor = unitFactor(scaleUnit);
@@ -34,15 +37,18 @@ export default function PropertiesPanel() {
 
   const selectedWalls = walls.filter((w) => selectedObjectIds.includes(w.id));
   const selectedFurniture = furniture.filter((f) => selectedObjectIds.includes(f.id));
-  const total = selectedWalls.length + selectedFurniture.length;
+  const selectedLabels = labels.filter((l) => selectedObjectIds.includes(l.id));
+  const total = selectedWalls.length + selectedFurniture.length + selectedLabels.length;
 
-  // Single wall edit state
-  const singleWall = selectedWalls.length === 1 && selectedFurniture.length === 0 ? selectedWalls[0] : null;
-  const singleFurniture = selectedFurniture.length === 1 && selectedWalls.length === 0 ? selectedFurniture[0] : null;
+  // Single object edit state
+  const singleWall = selectedWalls.length === 1 && selectedFurniture.length === 0 && selectedLabels.length === 0 ? selectedWalls[0] : null;
+  const singleFurniture = selectedFurniture.length === 1 && selectedWalls.length === 0 && selectedLabels.length === 0 ? selectedFurniture[0] : null;
+  const singleLabel = selectedLabels.length === 1 && selectedWalls.length === 0 && selectedFurniture.length === 0 ? selectedLabels[0] : null;
 
   // Wall local edit state
   const [wallFields, setWallFields] = useState({ length: "", angle: "", thickness: "", x1: "", y1: "", x2: "", y2: "" });
   const [furnitureFields, setFurnitureFields] = useState({ label: "", width: "", height: "", rotation: "", x: "", y: "" });
+  const [labelFields, setLabelFields] = useState({ text: "", fontSize: "", color: "" });
 
   // Sync wall fields when selection changes
   useEffect(() => {
@@ -74,6 +80,12 @@ export default function PropertiesPanel() {
       y: String(fmt(f.y * scale * uFactor, decimals)),
     });
   }, [singleFurniture?.id, singleFurniture?.x, singleFurniture?.y, singleFurniture?.width, singleFurniture?.height, singleFurniture?.rotation, singleFurniture?.label, scale, uFactor, decimals]);
+
+  // Sync label fields when selection changes
+  useEffect(() => {
+    if (!singleLabel) return;
+    setLabelFields({ text: singleLabel.text, fontSize: String(singleLabel.fontSize), color: singleLabel.color });
+  }, [singleLabel?.id, singleLabel?.text, singleLabel?.fontSize, singleLabel?.color]);
 
   if (total === 0) return null;
 
@@ -386,6 +398,70 @@ export default function PropertiesPanel() {
           </>
         )}
 
+        {/* ── Single Label ── */}
+        {singleLabel && (
+          <>
+            <div className="flex items-center gap-1.5 mb-1">
+              <div className="w-3 h-3 bg-indigo-100 border border-indigo-400 rounded-full flex items-center justify-center">
+                <span className="text-[7px] text-indigo-600 font-bold leading-none">T</span>
+              </div>
+              <span className="text-[11px] font-semibold text-gray-700">텍스트 레이블</span>
+            </div>
+            <div className="space-y-2.5">
+              <div>
+                <p className={labelClass}>텍스트</p>
+                <input
+                  className={inputClass}
+                  type="text"
+                  value={labelFields.text}
+                  onChange={(e) => setLabelFields((p) => ({ ...p, text: e.target.value }))}
+                  onBlur={() => { if (labelFields.text.trim()) updateLabel(singleLabel.id, { text: labelFields.text.trim() }); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && labelFields.text.trim()) updateLabel(singleLabel.id, { text: labelFields.text.trim() }); }}
+                />
+              </div>
+              <div>
+                <p className={labelClass}>폰트 크기 (px)</p>
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={labelFields.fontSize}
+                  min="8"
+                  max="72"
+                  step="1"
+                  onChange={(e) => setLabelFields((p) => ({ ...p, fontSize: e.target.value }))}
+                  onBlur={() => { const v = parseInt(labelFields.fontSize); if (!isNaN(v) && v >= 8) updateLabel(singleLabel.id, { fontSize: v }); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { const v = parseInt(labelFields.fontSize); if (!isNaN(v) && v >= 8) updateLabel(singleLabel.id, { fontSize: v }); } }}
+                />
+              </div>
+              <div>
+                <p className={labelClass}>색상</p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={labelFields.color}
+                    className="w-8 h-7 rounded border border-gray-200 cursor-pointer p-0.5"
+                    onChange={(e) => { setLabelFields((p) => ({ ...p, color: e.target.value })); updateLabel(singleLabel.id, { color: e.target.value }); }}
+                  />
+                  <input
+                    className={inputClass}
+                    type="text"
+                    value={labelFields.color}
+                    onChange={(e) => setLabelFields((p) => ({ ...p, color: e.target.value }))}
+                    onBlur={() => updateLabel(singleLabel.id, { color: labelFields.color })}
+                    onKeyDown={(e) => { if (e.key === "Enter") updateLabel(singleLabel.id, { color: labelFields.color }); }}
+                  />
+                </div>
+              </div>
+              <button
+                onClick={() => removeLabel(singleLabel.id)}
+                className="w-full text-[11px] font-medium text-red-500 hover:text-red-600 hover:bg-red-50 border border-red-200 hover:border-red-300 rounded py-1.5 transition-colors"
+              >
+                삭제
+              </button>
+            </div>
+          </>
+        )}
+
         {/* ── Multi-select summary ── */}
         {total > 1 && (
           <div className="space-y-2.5">
@@ -403,6 +479,11 @@ export default function PropertiesPanel() {
             {selectedFurniture.length > 0 && (
               <div className="bg-purple-50 rounded p-2">
                 <p className="text-[11px] font-medium text-purple-700">{selectedFurniture.length}개 가구 선택됨</p>
+              </div>
+            )}
+            {selectedLabels.length > 0 && (
+              <div className="bg-indigo-50 rounded p-2">
+                <p className="text-[11px] font-medium text-indigo-700">{selectedLabels.length}개 레이블 선택됨</p>
               </div>
             )}
             <p className="text-[10px] text-gray-400">Del 키로 선택 항목 삭제</p>

@@ -1,5 +1,5 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import { useFloorPlanStore, Wall, Furniture, unitFactor } from "../store/floorPlanStore";
+import { useFloorPlanStore, Wall, Furniture, Label, unitFactor } from "../store/floorPlanStore";
 import {
   snapToPoints,
   snapAngle,
@@ -38,6 +38,23 @@ function furnitureInRect(f: Furniture, rect: Rect): boolean {
   return f.x >= minX && f.x + f.width <= maxX && f.y >= minY && f.y + f.height <= maxY;
 }
 
+function getLabelBounds(l: { x: number; y: number; text: string; fontSize: number }, zoom: number) {
+  const charW = l.fontSize * 0.6;
+  const w = l.text.length * charW + 16 / zoom;
+  const h = l.fontSize + 10 / zoom;
+  return { x: l.x - w / 2, y: l.y - h / 2, w, h };
+}
+
+function isNearLabel(wx: number, wy: number, l: { x: number; y: number; text: string; fontSize: number }, zoom: number): boolean {
+  const b = getLabelBounds(l, zoom);
+  return wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h;
+}
+
+function labelInRect(l: { x: number; y: number; text: string; fontSize: number }, rect: Rect, zoom: number): boolean {
+  const b = getLabelBounds(l, zoom);
+  return b.x >= rect.x && b.x + b.w <= rect.x + rect.w && b.y >= rect.y && b.y + b.h <= rect.y + rect.h;
+}
+
 interface CanvasProps {
   fitToViewRef?: React.MutableRefObject<(() => void) | null>;
 }
@@ -49,6 +66,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
   const {
     walls,
     furniture,
+    labels,
     activeTool,
     gridEnabled,
     gridSize,
@@ -62,13 +80,16 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     selectedObjectIds,
     addWall,
     addFurniture,
+    addLabel,
     updateWall,
     updateFurniture,
+    updateLabel,
     setSelectedObjectId,
     setSelectedObjectIds,
     toggleSelectedObjectId,
     removeWall,
     removeFurniture,
+    removeLabel,
     deleteSelected,
     undo,
     redo,
@@ -133,7 +154,16 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
   const [bgDragStart, setBgDragStart] = useState({ wx: 0, wy: 0, ox: 0, oy: 0 });
 
   // Copy/paste clipboard (in-memory only)
-  const clipboardRef = useRef<{ walls: Wall[]; furniture: Furniture[] } | null>(null);
+  const clipboardRef = useRef<{ walls: Wall[]; furniture: Furniture[]; labels: Label[] } | null>(null);
+
+  // Text tool: pending placement popup
+  const [textPlacement, setTextPlacement] = useState<{ wx: number; wy: number; screenX: number; screenY: number } | null>(null);
+  const [textPlacementValue, setTextPlacementValue] = useState("");
+  const textPlacementInputRef = useRef<HTMLInputElement>(null);
+
+  // Label inline edit (double-click)
+  const [labelEdit, setLabelEdit] = useState<{ id: string; screenX: number; screenY: number; value: string } | null>(null);
+  const labelEditInputRef = useRef<HTMLInputElement>(null);
 
   // Inline wall length edit
   const [wallLengthEdit, setWallLengthEdit] = useState<{
@@ -289,6 +319,40 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       ctx.restore();
     }
 
+    // Draw text labels
+    for (const lbl of labels) {
+      const sel = isSelected(lbl.id);
+      const bounds = getLabelBounds(lbl, zoom);
+      ctx.save();
+      // Background pill
+      ctx.fillStyle = sel ? "rgba(99,102,241,0.15)" : "rgba(255,255,255,0.85)";
+      ctx.strokeStyle = sel ? "#6366f1" : "rgba(100,116,139,0.4)";
+      ctx.lineWidth = (sel ? 2 : 1) / zoom;
+      const r = 4 / zoom;
+      ctx.beginPath();
+      ctx.moveTo(bounds.x + r, bounds.y);
+      ctx.lineTo(bounds.x + bounds.w - r, bounds.y);
+      ctx.arcTo(bounds.x + bounds.w, bounds.y, bounds.x + bounds.w, bounds.y + r, r);
+      ctx.lineTo(bounds.x + bounds.w, bounds.y + bounds.h - r);
+      ctx.arcTo(bounds.x + bounds.w, bounds.y + bounds.h, bounds.x + bounds.w - r, bounds.y + bounds.h, r);
+      ctx.lineTo(bounds.x + r, bounds.y + bounds.h);
+      ctx.arcTo(bounds.x, bounds.y + bounds.h, bounds.x, bounds.y + bounds.h - r, r);
+      ctx.lineTo(bounds.x, bounds.y + r);
+      ctx.arcTo(bounds.x, bounds.y, bounds.x + r, bounds.y, r);
+      ctx.closePath();
+      ctx.fill();
+      if (sel) ctx.setLineDash([3 / zoom, 2 / zoom]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Text
+      ctx.fillStyle = lbl.color || "#1e293b";
+      ctx.font = `bold ${lbl.fontSize / zoom}px Inter, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(lbl.text, lbl.x, lbl.y);
+      ctx.restore();
+    }
+
     // Draw wall preview while drawing
     if (drawingWall) {
       let ex = mousePos.x, ey = mousePos.y;
@@ -336,7 +400,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       ctx.restore();
     }
   }, [
-    walls, furniture, drawingWall, mousePos, shiftHeld, panOffset, zoom,
+    walls, furniture, labels, drawingWall, mousePos, shiftHeld, panOffset, zoom,
     gridEnabled, gridSize, backgroundOpacity, backgroundFlipped, backgroundOffsetX, backgroundOffsetY, selectedObjectIds, scale,
     drawGrid, marquee, isSelected,
   ]);
@@ -361,6 +425,9 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       }
       for (const f of furniture) {
         points.push({ x: f.x, y: f.y }, { x: f.x + f.width, y: f.y + f.height });
+      }
+      for (const l of labels) {
+        points.push({ x: l.x, y: l.y });
       }
 
       if (points.length === 0) {
@@ -437,6 +504,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         clipboardRef.current = {
           walls: state.walls.filter((w) => ids.includes(w.id)).map((w) => ({ ...w })),
           furniture: state.furniture.filter((f) => ids.includes(f.id)).map((f) => ({ ...f })),
+          labels: state.labels.filter((l) => ids.includes(l.id)).map((l) => ({ ...l })),
         };
       }
       // Paste: Ctrl+V
@@ -458,6 +526,12 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
           const id = nanoid();
           newIds.push(id);
           af({ ...f, id, x: f.x + offset, y: f.y + offset });
+        }
+        const { addLabel: albl } = useFloorPlanStore.getState();
+        for (const l of (cb.labels || [])) {
+          const id = nanoid();
+          newIds.push(id);
+          albl({ ...l, id, x: l.x + offset, y: l.y + offset });
         }
         useFloorPlanStore.getState().setSelectedObjectIds(newIds);
       }
@@ -498,6 +572,16 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
 
       setContextMenu(null);
       setWallLengthEdit(null);
+      setLabelEdit(null);
+
+      if (activeTool === "text") {
+        // Place a text label: show input popup at click position
+        const screenPos = getCanvasPos(e);
+        setTextPlacement({ wx: wp.x, wy: wp.y, screenX: screenPos.x, screenY: screenPos.y });
+        setTextPlacementValue("");
+        setTimeout(() => textPlacementInputRef.current?.focus(), 30);
+        return;
+      }
 
       if (activeTool === "wall") {
         if (!drawingWall) {
@@ -518,6 +602,18 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       }
 
       if (activeTool === "select") {
+        // Check labels first
+        for (const lbl of [...labels].reverse()) {
+          if (isNearLabel(wp.x, wp.y, lbl, zoom)) {
+            if (e.shiftKey) toggleSelectedObjectId(lbl.id);
+            else { if (!isSelected(lbl.id)) setSelectedObjectId(lbl.id); }
+            setIsDragging(true);
+            setDragStart({ x: wp.x, y: wp.y });
+            setDragOffset({ x: wp.x - lbl.x, y: wp.y - lbl.y });
+            return;
+          }
+        }
+
         // Check furniture first (reverse order for z-order)
         for (const f of [...furniture].reverse()) {
           if (isNearFurniture(wp.x, wp.y, f)) {
@@ -590,6 +686,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       panOffset, zoom, addWall, setSelectedObjectId, setSelectedObjectIds,
       toggleSelectedObjectId, isSelected, getCanvasPos, toWorld,
       backgroundImage, backgroundOffsetX, backgroundOffsetY,
+      labels, addLabel,
     ]
   );
 
@@ -653,13 +750,11 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         // Move all selected objects together
         for (const id of selectedObjectIds) {
           const f = furniture.find((fi) => fi.id === id);
-          if (f) {
-            updateFurniture(f.id, { x: f.x + dx, y: f.y + dy });
-          }
+          if (f) { updateFurniture(f.id, { x: f.x + dx, y: f.y + dy }); }
           const wall = walls.find((w) => w.id === id);
-          if (wall) {
-            updateWall(wall.id, { x1: wall.x1 + dx, y1: wall.y1 + dy, x2: wall.x2 + dx, y2: wall.y2 + dy });
-          }
+          if (wall) { updateWall(wall.id, { x1: wall.x1 + dx, y1: wall.y1 + dy, x2: wall.x2 + dx, y2: wall.y2 + dy }); }
+          const lbl = labels.find((l) => l.id === id);
+          if (lbl) { updateLabel(lbl.id, { x: lbl.x + dx, y: lbl.y + dy }); }
         }
         return;
       }
@@ -674,8 +769,8 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     },
     [
       isPanning, panStart, panStartOffset, isDragging, selectedObjectIds,
-      furniture, walls, dragStart, dragOffset, dragTarget, resizingFurniture,
-      marquee, gridSize, gridEnabled, updateFurniture, updateWall, getCanvasPos, toWorld,
+      furniture, walls, labels, dragStart, dragOffset, dragTarget, resizingFurniture,
+      marquee, gridSize, gridEnabled, updateFurniture, updateWall, updateLabel, getCanvasPos, toWorld,
       rightDragWallId, rightDragStart, zoom,
       isDraggingBg, bgDragStart, setBackgroundOffset,
     ]
@@ -688,6 +783,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       if (rect.w > 3 || rect.h > 3) {
         for (const wall of walls) { if (wallInRect(wall, rect)) newIds.push(wall.id); }
         for (const f of furniture) { if (furnitureInRect(f, rect)) newIds.push(f.id); }
+        for (const l of labels) { if (labelInRect(l, rect, zoom)) newIds.push(l.id); }
         if (shiftHeld) {
           setSelectedObjectIds([...new Set([...selectedObjectIds, ...newIds])]);
         } else {
@@ -703,7 +799,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     setMarquee(null);
     setRightDragWallId(null);
     setIsDraggingBg(false);
-  }, [marquee, walls, furniture, shiftHeld, selectedObjectIds, setSelectedObjectIds]);
+  }, [marquee, walls, furniture, labels, zoom, shiftHeld, selectedObjectIds, setSelectedObjectIds]);
 
   const handleContextMenu = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -727,6 +823,19 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       const cp = getCanvasPos(e);
       const wp = toWorld(cp.x, cp.y);
+
+      // Double-click on label: edit text
+      for (const lbl of [...labels].reverse()) {
+        if (isNearLabel(wp.x, wp.y, lbl, zoom)) {
+          setSelectedObjectId(lbl.id);
+          const screenX = lbl.x * zoom + panOffset.x;
+          const screenY = lbl.y * zoom + panOffset.y;
+          setLabelEdit({ id: lbl.id, screenX, screenY, value: lbl.text });
+          setTimeout(() => { labelEditInputRef.current?.select(); }, 30);
+          return;
+        }
+      }
+
       for (const wall of [...walls].reverse()) {
         if (isNearWall(wp.x, wp.y, wall, 10 / zoom)) {
           const decimals = scaleUnit === "mm" ? 0 : scaleUnit === "cm" ? 1 : 3;
@@ -751,7 +860,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         setBackgroundOffset(snappedX, snappedY);
       }
     },
-    [walls, zoom, panOffset, scale, uFactor, scaleUnit, getCanvasPos, toWorld, setSelectedObjectId,
+    [walls, labels, zoom, panOffset, scale, uFactor, scaleUnit, getCanvasPos, toWorld, setSelectedObjectId,
      backgroundImage, backgroundOffsetX, backgroundOffsetY, gridEnabled, gridSize, setBackgroundOffset]
   );
 
@@ -800,7 +909,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         ref={canvasRef}
         className="block w-full h-full"
         style={{
-          cursor: activeTool === "wall" ? "crosshair" : isPanning || isDraggingBg ? "grabbing" : isMarqueeRef.current ? "crosshair" : activeTool === "select" && backgroundImage ? "grab" : "default",
+          cursor: activeTool === "wall" || activeTool === "text" ? "crosshair" : isPanning || isDraggingBg ? "grabbing" : isMarqueeRef.current ? "crosshair" : activeTool === "select" && backgroundImage ? "grab" : "default",
         }}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
@@ -863,6 +972,83 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       {selectedObjectIds.length > 1 && !wallLengthEdit && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 bg-blue-500 text-white text-xs font-medium px-3 py-1 rounded-full shadow-md pointer-events-none">
           {selectedObjectIds.length}개 선택됨 · Del로 삭제
+        </div>
+      )}
+
+      {/* Text placement popup (text tool click) */}
+      {textPlacement && (
+        <div
+          className="absolute z-50 pointer-events-auto"
+          style={{ left: Math.min(textPlacement.screenX, (canvasRef.current?.clientWidth ?? 800) - 220), top: Math.min(textPlacement.screenY - 20, (canvasRef.current?.clientHeight ?? 600) - 80) }}
+        >
+          <div className="bg-white rounded-lg shadow-lg border border-indigo-300 px-3 py-2 w-52">
+            <p className="text-[10px] text-gray-400 font-medium mb-1">텍스트 입력 후 Enter</p>
+            <div className="flex items-center gap-1.5">
+              <input
+                ref={textPlacementInputRef}
+                className="flex-1 min-w-0 text-sm text-indigo-700 border-b border-indigo-300 outline-none bg-transparent pb-0.5"
+                type="text"
+                placeholder="예: 방1, 아이방..."
+                value={textPlacementValue}
+                onChange={(e) => setTextPlacementValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && textPlacementValue.trim()) {
+                    addLabel({ id: nanoid(), x: textPlacement.wx, y: textPlacement.wy, text: textPlacementValue.trim(), fontSize: 14, color: "#1e293b" });
+                    setTextPlacement(null);
+                    setTextPlacementValue("");
+                  }
+                  if (e.key === "Escape") { setTextPlacement(null); setTextPlacementValue(""); }
+                }}
+              />
+              <button
+                className="shrink-0 text-[10px] font-semibold text-white bg-indigo-500 hover:bg-indigo-600 px-2 py-1 rounded transition-colors"
+                onClick={() => {
+                  if (textPlacementValue.trim()) {
+                    addLabel({ id: nanoid(), x: textPlacement.wx, y: textPlacement.wy, text: textPlacementValue.trim(), fontSize: 14, color: "#1e293b" });
+                  }
+                  setTextPlacement(null);
+                  setTextPlacementValue("");
+                }}
+              >추가</button>
+              <button className="shrink-0 text-[10px] text-gray-400 hover:text-gray-600 px-1 py-1" onClick={() => { setTextPlacement(null); setTextPlacementValue(""); }}>✕</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Label text edit popup (double-click on label) */}
+      {labelEdit && (
+        <div
+          className="absolute z-50 pointer-events-auto"
+          style={{ left: Math.min(labelEdit.screenX - 90, (canvasRef.current?.clientWidth ?? 800) - 220), top: Math.min(labelEdit.screenY - 40, (canvasRef.current?.clientHeight ?? 600) - 80) }}
+        >
+          <div className="bg-white rounded-lg shadow-lg border border-indigo-300 px-3 py-2 w-52">
+            <p className="text-[10px] text-gray-400 font-medium mb-1">텍스트 수정</p>
+            <div className="flex items-center gap-1.5">
+              <input
+                ref={labelEditInputRef}
+                className="flex-1 min-w-0 text-sm text-indigo-700 border-b border-indigo-300 outline-none bg-transparent pb-0.5"
+                type="text"
+                value={labelEdit.value}
+                onChange={(e) => setLabelEdit((p) => p ? { ...p, value: e.target.value } : null)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    if (labelEdit.value.trim()) updateLabel(labelEdit.id, { text: labelEdit.value.trim() });
+                    setLabelEdit(null);
+                  }
+                  if (e.key === "Escape") setLabelEdit(null);
+                }}
+              />
+              <button
+                className="shrink-0 text-[10px] font-semibold text-white bg-indigo-500 hover:bg-indigo-600 px-2 py-1 rounded transition-colors"
+                onClick={() => {
+                  if (labelEdit.value.trim()) updateLabel(labelEdit.id, { text: labelEdit.value.trim() });
+                  setLabelEdit(null);
+                }}
+              >확인</button>
+              <button className="shrink-0 text-[10px] text-gray-400 hover:text-gray-600 px-1 py-1" onClick={() => setLabelEdit(null)}>✕</button>
+            </div>
+          </div>
         </div>
       )}
 
