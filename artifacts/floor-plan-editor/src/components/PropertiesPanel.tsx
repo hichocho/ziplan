@@ -1,5 +1,11 @@
 import { useState, useEffect } from "react";
 import { useFloorPlanStore, unitFactor } from "../store/floorPlanStore";
+import {
+  AlignHorizontalJustifyStart,
+  AlignHorizontalJustifyEnd,
+  AlignVerticalJustifyStart,
+  AlignVerticalJustifyEnd,
+} from "lucide-react";
 
 function distance(x1: number, y1: number, x2: number, y2: number) {
   return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
@@ -478,7 +484,7 @@ export default function PropertiesPanel() {
             )}
             {selectedFurniture.length > 0 && (
               <div className="bg-purple-50 rounded p-2">
-                <p className="text-[11px] font-medium text-purple-700">{selectedFurniture.length}개 가구 선택됨</p>
+                <p className="text-[11px] font-medium text-purple-700">{selectedFurniture.length}개 섹션 선택됨</p>
               </div>
             )}
             {selectedLabels.length > 0 && (
@@ -486,6 +492,82 @@ export default function PropertiesPanel() {
                 <p className="text-[11px] font-medium text-indigo-700">{selectedLabels.length}개 레이블 선택됨</p>
               </div>
             )}
+
+            {/* ── Alignment (2+ furniture selected) ── */}
+            {selectedFurniture.length >= 2 && (
+              <div className="border border-gray-100 rounded-lg p-2 space-y-2">
+                <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide">정렬</p>
+
+                {/* Horizontal align row */}
+                <div>
+                  <p className="text-[9px] text-gray-400 mb-1">가로 정렬</p>
+                  <div className="flex gap-1">
+                    <button
+                      title="왼쪽 정렬 — 왼쪽 가장자리 맞추기"
+                      onClick={() => {
+                        const minX = Math.min(...selectedFurniture.map((f) => f.x));
+                        selectedFurniture.forEach((f) => updateFurniture(f.id, { x: minX }));
+                      }}
+                      className="flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded border border-gray-200 hover:bg-purple-50 hover:border-purple-300 transition-colors text-gray-600 hover:text-purple-600"
+                    >
+                      <AlignHorizontalJustifyStart size={14} />
+                      <span className="text-[9px]">왼쪽</span>
+                    </button>
+                    <button
+                      title="오른쪽 정렬 — 오른쪽 가장자리 맞추기"
+                      onClick={() => {
+                        const maxRight = Math.max(...selectedFurniture.map((f) => f.x + f.width));
+                        selectedFurniture.forEach((f) => updateFurniture(f.id, { x: maxRight - f.width }));
+                      }}
+                      className="flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded border border-gray-200 hover:bg-purple-50 hover:border-purple-300 transition-colors text-gray-600 hover:text-purple-600"
+                    >
+                      <AlignHorizontalJustifyEnd size={14} />
+                      <span className="text-[9px]">오른쪽</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Vertical stack row */}
+                <div>
+                  <p className="text-[9px] text-gray-400 mb-1">세로 붙이기</p>
+                  <div className="flex gap-1">
+                    <button
+                      title="바로 위에 붙이기 — 가장 아래 항목 기준, 위쪽으로 차례로 붙임"
+                      onClick={() => {
+                        const sorted = [...selectedFurniture].sort(
+                          (a, b) => b.y + b.height - (a.y + a.height)
+                        );
+                        let bottom = sorted[0].y + sorted[0].height;
+                        sorted.forEach((f) => {
+                          updateFurniture(f.id, { y: bottom - f.height });
+                          bottom -= f.height;
+                        });
+                      }}
+                      className="flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded border border-gray-200 hover:bg-purple-50 hover:border-purple-300 transition-colors text-gray-600 hover:text-purple-600"
+                    >
+                      <AlignVerticalJustifyEnd size={14} />
+                      <span className="text-[9px]">바로 위</span>
+                    </button>
+                    <button
+                      title="바로 아래에 붙이기 — 가장 위 항목 기준, 아래쪽으로 차례로 붙임"
+                      onClick={() => {
+                        const sorted = [...selectedFurniture].sort((a, b) => a.y - b.y);
+                        let top = sorted[0].y;
+                        sorted.forEach((f) => {
+                          updateFurniture(f.id, { y: top });
+                          top += f.height;
+                        });
+                      }}
+                      className="flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded border border-gray-200 hover:bg-purple-50 hover:border-purple-300 transition-colors text-gray-600 hover:text-purple-600"
+                    >
+                      <AlignVerticalJustifyStart size={14} />
+                      <span className="text-[9px]">바로 아래</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <p className="text-[10px] text-gray-400">Del 키로 선택 항목 삭제</p>
           </div>
         )}

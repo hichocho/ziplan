@@ -83,12 +83,12 @@ export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile, onFitT
       ))}
 
       <button
-        title="가구 추가"
+        title="섹션 추가"
         onClick={onAddFurniture}
         className="flex flex-col items-center gap-0.5 px-2 py-2 rounded-lg text-xs text-gray-600 hover:bg-gray-100 transition-all"
       >
         <Square size={18} />
-        <span className="text-[10px]">가구</span>
+        <span className="text-[10px]">섹션</span>
       </button>
 
       <div className="border-t border-gray-100 my-1" />
