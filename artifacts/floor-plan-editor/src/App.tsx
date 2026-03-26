@@ -6,13 +6,15 @@ import ScaleDialog from "./components/ScaleDialog";
 import FurnitureDialog from "./components/FurnitureDialog";
 import OpenDialog from "./components/OpenDialog";
 import PropertiesPanel from "./components/PropertiesPanel";
+import GalleryDialog from "./components/GalleryDialog";
 import { useFloorPlanStore, LS_KEY } from "./store/floorPlanStore";
-import { CheckCircle2, CloudOff } from "lucide-react";
+import { CheckCircle2, CloudOff, LayoutGrid } from "lucide-react";
 
 export default function App() {
   const [scaleOpen, setScaleOpen] = useState(false);
   const [furnitureOpen, setFurnitureOpen] = useState(false);
   const [openDialogVisible, setOpenDialogVisible] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const fitToViewRef = useRef<() => void>(null);
 
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "error" | null>(null);
@@ -26,8 +28,8 @@ export default function App() {
       setSaveStatus("saving");
       saveTimerRef.current = setTimeout(() => {
         try {
-          const { scale, scaleUnit, walls, furniture, labels } = state;
-          localStorage.setItem(LS_KEY, JSON.stringify({ scale, scaleUnit, walls, furniture, labels }));
+          const { scale, scaleUnit, walls, furniture, labels, groups } = state;
+          localStorage.setItem(LS_KEY, JSON.stringify({ scale, scaleUnit, walls, furniture, labels, groups }));
           setSaveStatus("saved");
           // Fade out after 2.5s
           saveTimerRef.current = setTimeout(() => setSaveStatus(null), 2500);
@@ -98,6 +100,14 @@ export default function App() {
           </span>
         </div>
         <div className="h-4 w-px bg-gray-200 mx-1" />
+        <button
+          onClick={() => setGalleryOpen(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 hover:border-blue-300 text-gray-600 hover:text-blue-600 text-[12px] font-medium transition-colors"
+        >
+          <LayoutGrid size={14} />
+          갤러리
+        </button>
+        <div className="h-4 w-px bg-gray-200 mx-1" />
         <p className="text-xs text-gray-400">
           도면 이미지를 붙여넣거나 벽과 섹션을 직접 추가하세요
         </p>
@@ -143,6 +153,7 @@ export default function App() {
       <ScaleDialog open={scaleOpen} onClose={() => setScaleOpen(false)} />
       <FurnitureDialog open={furnitureOpen} onClose={() => setFurnitureOpen(false)} />
       {openDialogVisible && <OpenDialog onClose={() => setOpenDialogVisible(false)} />}
+      {galleryOpen && <GalleryDialog onClose={() => setGalleryOpen(false)} />}
     </div>
   );
 }
