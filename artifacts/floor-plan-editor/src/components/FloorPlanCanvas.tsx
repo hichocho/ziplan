@@ -12,6 +12,96 @@ import { nanoid } from "../lib/nanoid";
 
 interface Rect { x: number; y: number; w: number; h: number }
 
+// ── Group magnetic snap helpers ────────────────────────────────────────────
+const GROUP_SNAP_THRESHOLD = 20; // world-space pixels
+
+type InitPos =
+  | { kind: "f"; x: number; y: number; w: number; h: number }
+  | { kind: "w"; x1: number; y1: number; x2: number; y2: number }
+  | { kind: "l"; x: number; y: number; text: string; fontSize: number };
+
+interface GroupDragData {
+  memberIds: string[];
+  initPositions: Record<string, InitPos>;
+  otherBBoxes: Array<{ minX: number; minY: number; maxX: number; maxY: number }>;
+  originX: number;
+  originY: number;
+}
+
+interface SnapResult {
+  corrX: number; corrY: number;
+  guideX?: number; guideY?: number;
+}
+
+function computeGroupBBoxFromInits(
+  memberIds: string[],
+  inits: Record<string, InitPos>,
+  dx: number, dy: number
+): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const mid of memberIds) {
+    const ip = inits[mid];
+    if (!ip) continue;
+    if (ip.kind === "f") {
+      minX = Math.min(minX, ip.x + dx);
+      minY = Math.min(minY, ip.y + dy);
+      maxX = Math.max(maxX, ip.x + dx + ip.w);
+      maxY = Math.max(maxY, ip.y + dy + ip.h);
+    } else if (ip.kind === "w") {
+      minX = Math.min(minX, ip.x1 + dx, ip.x2 + dx);
+      minY = Math.min(minY, ip.y1 + dy, ip.y2 + dy);
+      maxX = Math.max(maxX, ip.x1 + dx, ip.x2 + dx);
+      maxY = Math.max(maxY, ip.y1 + dy, ip.y2 + dy);
+    } else {
+      const hw = (ip.text.length * ip.fontSize * 0.55) / 2 + 8;
+      const hh = ip.fontSize / 2 + 6;
+      minX = Math.min(minX, ip.x + dx - hw);
+      minY = Math.min(minY, ip.y + dy - hh);
+      maxX = Math.max(maxX, ip.x + dx + hw);
+      maxY = Math.max(maxY, ip.y + dy + hh);
+    }
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function findGroupSnap(
+  dbb: { minX: number; minY: number; maxX: number; maxY: number },
+  targets: Array<{ minX: number; minY: number; maxX: number; maxY: number }>,
+  threshold: number
+): SnapResult {
+  let corrX = 0, corrY = 0;
+  let guideX: number | undefined, guideY: number | undefined;
+  let minDX = threshold + 1, minDY = threshold + 1;
+
+  for (const t of targets) {
+    const xCandidates = [
+      { diff: t.minX - dbb.maxX, pos: t.minX },  // attach right→left
+      { diff: t.maxX - dbb.minX, pos: t.maxX },  // attach left→right
+      { diff: t.minX - dbb.minX, pos: t.minX },  // align left edges
+      { diff: t.maxX - dbb.maxX, pos: t.maxX },  // align right edges
+    ];
+    for (const { diff, pos } of xCandidates) {
+      if (Math.abs(diff) < minDX) { minDX = Math.abs(diff); corrX = diff; guideX = pos; }
+    }
+    const yCandidates = [
+      { diff: t.minY - dbb.maxY, pos: t.minY },  // attach bottom→top
+      { diff: t.maxY - dbb.minY, pos: t.maxY },  // attach top→bottom
+      { diff: t.minY - dbb.minY, pos: t.minY },  // align top edges
+      { diff: t.maxY - dbb.maxY, pos: t.maxY },  // align bottom edges
+    ];
+    for (const { diff, pos } of yCandidates) {
+      if (Math.abs(diff) < minDY) { minDY = Math.abs(diff); corrY = diff; guideY = pos; }
+    }
+  }
+  return {
+    corrX: minDX <= threshold ? corrX : 0,
+    corrY: minDY <= threshold ? corrY : 0,
+    guideX: minDX <= threshold ? guideX : undefined,
+    guideY: minDY <= threshold ? guideY : undefined,
+  };
+}
+// ── End group snap helpers ─────────────────────────────────────────────────
+
 function normalizeRect(x1: number, y1: number, x2: number, y2: number): Rect {
   return {
     x: Math.min(x1, x2),
@@ -155,6 +245,10 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
   // Background image drag state
   const [isDraggingBg, setIsDraggingBg] = useState(false);
   const [bgDragStart, setBgDragStart] = useState({ wx: 0, wy: 0, ox: 0, oy: 0 });
+
+  // Group magnetic snap
+  const groupDragRef = useRef<GroupDragData | null>(null);
+  const [snapGuides, setSnapGuides] = useState<{ x?: number; y?: number } | null>(null);
 
   // Copy/paste clipboard (in-memory only)
   const clipboardRef = useRef<{ walls: Wall[]; furniture: Furniture[]; labels: Label[] } | null>(null);
@@ -415,6 +509,24 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
 
     ctx.restore();
 
+    // Draw magnetic snap guide lines (screen space)
+    if (snapGuides) {
+      ctx.save();
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      if (snapGuides.x !== undefined) {
+        const sx = snapGuides.x * zoom + panOffset.x;
+        ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, canvas.height); ctx.stroke();
+      }
+      if (snapGuides.y !== undefined) {
+        const sy = snapGuides.y * zoom + panOffset.y;
+        ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(canvas.width, sy); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     // Draw marquee selection rectangle (in screen space)
     if (marquee) {
       const rect = normalizeRect(
@@ -436,7 +548,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
   }, [
     walls, furniture, labels, groups, drawingWall, mousePos, shiftHeld, panOffset, zoom,
     gridEnabled, gridSize, backgroundOpacity, backgroundFlipped, backgroundOffsetX, backgroundOffsetY, selectedObjectIds, scale,
-    drawGrid, marquee, isSelected,
+    drawGrid, marquee, isSelected, snapGuides,
   ]);
 
   useEffect(() => { draw(); }, [draw]);
@@ -648,17 +760,50 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       }
 
       if (activeTool === "select") {
+        // Helper: snapshot a group for magnetic dragging
+        const captureGroupDrag = (memberId: string, ox: number, oy: number) => {
+          const grp = groups.find((g) => g.memberIds.includes(memberId));
+          if (!grp) { groupDragRef.current = null; return; }
+          const inits: Record<string, InitPos> = {};
+          for (const mid of grp.memberIds) {
+            const mf = furniture.find((x) => x.id === mid);
+            if (mf) { inits[mid] = { kind: "f", x: mf.x, y: mf.y, w: mf.width, h: mf.height }; continue; }
+            const mw = walls.find((x) => x.id === mid);
+            if (mw) { inits[mid] = { kind: "w", x1: mw.x1, y1: mw.y1, x2: mw.x2, y2: mw.y2 }; continue; }
+            const ml = labels.find((x) => x.id === mid);
+            if (ml) { inits[mid] = { kind: "l", x: ml.x, y: ml.y, text: ml.text, fontSize: ml.fontSize }; }
+          }
+          const otherBBoxes = groups
+            .filter((g) => g.id !== grp.id)
+            .map((g) => {
+              let mnX = Infinity, mnY = Infinity, mxX = -Infinity, mxY = -Infinity;
+              for (const mid of g.memberIds) {
+                const f2 = furniture.find((x) => x.id === mid);
+                if (f2) { mnX = Math.min(mnX, f2.x); mnY = Math.min(mnY, f2.y); mxX = Math.max(mxX, f2.x + f2.width); mxY = Math.max(mxY, f2.y + f2.height); }
+                const w2 = walls.find((x) => x.id === mid);
+                if (w2) { mnX = Math.min(mnX, w2.x1, w2.x2); mnY = Math.min(mnY, w2.y1, w2.y2); mxX = Math.max(mxX, w2.x1, w2.x2); mxY = Math.max(mxY, w2.y1, w2.y2); }
+                const l2 = labels.find((x) => x.id === mid);
+                if (l2) { const hw = (l2.text.length * l2.fontSize * 0.55) / 2 + 8; const hh = l2.fontSize / 2 + 6; mnX = Math.min(mnX, l2.x - hw); mnY = Math.min(mnY, l2.y - hh); mxX = Math.max(mxX, l2.x + hw); mxY = Math.max(mxY, l2.y + hh); }
+              }
+              return { minX: mnX, minY: mnY, maxX: mxX, maxY: mxY };
+            })
+            .filter((bb) => isFinite(bb.minX));
+          groupDragRef.current = { memberIds: grp.memberIds, initPositions: inits, otherBBoxes, originX: ox, originY: oy };
+        };
+
         // Check labels first
         for (const lbl of [...labels].reverse()) {
           if (isNearLabel(wp.x, wp.y, lbl, zoom)) {
             if (e.shiftKey) {
               toggleSelectedObjectId(lbl.id);
+              groupDragRef.current = null;
             } else {
               if (!isSelected(lbl.id)) {
                 const grp = groups.find((g) => g.memberIds.includes(lbl.id));
                 if (grp) setSelectedObjectIds(grp.memberIds);
                 else setSelectedObjectId(lbl.id);
               }
+              captureGroupDrag(lbl.id, wp.x, wp.y);
             }
             setIsDragging(true);
             setDragStart({ x: wp.x, y: wp.y });
@@ -672,12 +817,14 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
           if (isNearFurniture(wp.x, wp.y, f)) {
             if (e.shiftKey) {
               toggleSelectedObjectId(f.id);
+              groupDragRef.current = null;
             } else {
               if (!isSelected(f.id)) {
                 const grp = groups.find((g) => g.memberIds.includes(f.id));
                 if (grp) setSelectedObjectIds(grp.memberIds);
                 else setSelectedObjectId(f.id);
               }
+              captureGroupDrag(f.id, wp.x, wp.y);
             }
 
             // Check resize handle
@@ -689,6 +836,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
             const seWorldY = cy + (f.width / 2) * sin + (f.height / 2) * cos;
             if (Math.abs(wp.x - seWorldX) < hs * 2 && Math.abs(wp.y - seWorldY) < hs * 2) {
               setResizingFurniture({ id: f.id, origW: f.width, origH: f.height, origX: f.x, origY: f.y });
+              groupDragRef.current = null;
               return;
             }
 
@@ -708,6 +856,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
               if (grp) setSelectedObjectIds(grp.memberIds);
               else setSelectedObjectId(wall.id);
             } else toggleSelectedObjectId(wall.id);
+            groupDragRef.current = null;
             setDragTarget({ type: "wall-endpoint", wallId: wall.id, endpoint: "start" });
             return;
           }
@@ -717,18 +866,21 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
               if (grp) setSelectedObjectIds(grp.memberIds);
               else setSelectedObjectId(wall.id);
             } else toggleSelectedObjectId(wall.id);
+            groupDragRef.current = null;
             setDragTarget({ type: "wall-endpoint", wallId: wall.id, endpoint: "end" });
             return;
           }
           if (isNearWall(wp.x, wp.y, wall, 8 / zoom)) {
             if (e.shiftKey) {
               toggleSelectedObjectId(wall.id);
+              groupDragRef.current = null;
             } else {
               if (!isSelected(wall.id)) {
                 const grp = groups.find((g) => g.memberIds.includes(wall.id));
                 if (grp) setSelectedObjectIds(grp.memberIds);
                 else setSelectedObjectId(wall.id);
               }
+              captureGroupDrag(wall.id, wp.x, wp.y);
             }
             setIsDragging(true);
             setDragStart({ x: wp.x, y: wp.y });
@@ -810,11 +962,36 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       }
 
       if (isDragging && selectedObjectIds.length > 0) {
+        const gd = groupDragRef.current;
+        if (gd && gd.otherBBoxes.length > 0) {
+          // ── Absolute group drag with magnetic snap ──────────────────────
+          const rawDx = wp.x - gd.originX;
+          const rawDy = wp.y - gd.originY;
+          const projBB = computeGroupBBoxFromInits(gd.memberIds, gd.initPositions, rawDx, rawDy);
+          const { corrX, corrY, guideX, guideY } = findGroupSnap(projBB, gd.otherBBoxes, GROUP_SNAP_THRESHOLD);
+          const finalDx = rawDx + corrX;
+          const finalDy = rawDy + corrY;
+
+          for (const mid of gd.memberIds) {
+            const ip = gd.initPositions[mid];
+            if (!ip) continue;
+            if (ip.kind === "f") {
+              updateFurniture(mid, { x: ip.x + finalDx, y: ip.y + finalDy });
+            } else if (ip.kind === "w") {
+              updateWall(mid, { x1: ip.x1 + finalDx, y1: ip.y1 + finalDy, x2: ip.x2 + finalDx, y2: ip.y2 + finalDy });
+            } else {
+              updateLabel(mid, { x: ip.x + finalDx, y: ip.y + finalDy });
+            }
+          }
+          setSnapGuides(guideX !== undefined || guideY !== undefined ? { x: guideX, y: guideY } : null);
+          return;
+        }
+
+        // ── Regular drag (no group snap) ────────────────────────────────
         const dx = wp.x - dragStart.x;
         const dy = wp.y - dragStart.y;
         setDragStart({ x: wp.x, y: wp.y });
 
-        // Move all selected objects together
         for (const id of selectedObjectIds) {
           const f = furniture.find((fi) => fi.id === id);
           if (f) { updateFurniture(f.id, { x: f.x + dx, y: f.y + dy }); }
@@ -866,6 +1043,8 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     setMarquee(null);
     setRightDragWallId(null);
     setIsDraggingBg(false);
+    groupDragRef.current = null;
+    setSnapGuides(null);
   }, [marquee, walls, furniture, labels, zoom, shiftHeld, selectedObjectIds, setSelectedObjectIds]);
 
   const handleContextMenu = useCallback(
