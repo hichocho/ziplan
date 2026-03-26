@@ -107,6 +107,7 @@ export interface FloorPlanState {
   groupSelected: () => void;
   ungroupSelected: () => void;
   getGroupOfId: (id: string) => Group | undefined;
+  moveGroupMembers: (groupId: string, dx: number, dy: number) => void;
   setActiveTool: (tool: Tool) => void;
   setGridEnabled: (enabled: boolean) => void;
   setBackgroundImage: (dataUrl: string | null) => void;
@@ -286,6 +287,28 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
 
     getGroupOfId: (id) => {
       return get().groups.find((g) => g.memberIds.includes(id));
+    },
+
+    moveGroupMembers: (groupId, dx, dy) => {
+      const snap = snapshot();
+      const { groups } = get();
+      const group = groups.find((g) => g.id === groupId);
+      if (!group) return;
+      const ids = group.memberIds;
+      set((s) => ({
+        furniture: s.furniture.map((f) =>
+          ids.includes(f.id) ? { ...f, x: f.x + dx, y: f.y + dy } : f
+        ),
+        walls: s.walls.map((w) =>
+          ids.includes(w.id)
+            ? { ...w, x1: w.x1 + dx, y1: w.y1 + dy, x2: w.x2 + dx, y2: w.y2 + dy }
+            : w
+        ),
+        labels: s.labels.map((l) =>
+          ids.includes(l.id) ? { ...l, x: l.x + dx, y: l.y + dy } : l
+        ),
+      }));
+      pushHistory(snap);
     },
 
     setActiveTool: (activeTool) => set({ activeTool }),

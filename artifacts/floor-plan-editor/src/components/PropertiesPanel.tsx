@@ -1,11 +1,66 @@
 import { useState, useEffect } from "react";
 import { useFloorPlanStore, unitFactor } from "../store/floorPlanStore";
+import type { Wall, Furniture, Label, Group } from "../store/floorPlanStore";
 import {
   AlignHorizontalJustifyStart,
   AlignHorizontalJustifyEnd,
   AlignVerticalJustifyStart,
   AlignVerticalJustifyEnd,
+  ArrowRight,
+  ArrowLeft,
+  ArrowDown,
+  ArrowUp,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignStartVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignEndHorizontal,
 } from "lucide-react";
+
+interface BBox {
+  minX: number; minY: number; maxX: number; maxY: number;
+  centerX: number; centerY: number;
+}
+
+function getGroupBBox(
+  group: Group,
+  furniture: Furniture[],
+  walls: Wall[],
+  labels: Label[]
+): BBox {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const mid of group.memberIds) {
+    const f = furniture.find((x) => x.id === mid);
+    if (f) {
+      minX = Math.min(minX, f.x);
+      minY = Math.min(minY, f.y);
+      maxX = Math.max(maxX, f.x + f.width);
+      maxY = Math.max(maxY, f.y + f.height);
+    }
+    const w = walls.find((x) => x.id === mid);
+    if (w) {
+      minX = Math.min(minX, w.x1, w.x2);
+      minY = Math.min(minY, w.y1, w.y2);
+      maxX = Math.max(maxX, w.x1, w.x2);
+      maxY = Math.max(maxY, w.y1, w.y2);
+    }
+    const l = labels.find((x) => x.id === mid);
+    if (l) {
+      const hw = (l.text.length * l.fontSize * 0.55) / 2 + 8;
+      const hh = l.fontSize / 2 + 6;
+      minX = Math.min(minX, l.x - hw);
+      minY = Math.min(minY, l.y - hh);
+      maxX = Math.max(maxX, l.x + hw);
+      maxY = Math.max(maxY, l.y + hh);
+    }
+  }
+  return {
+    minX, minY, maxX, maxY,
+    centerX: (minX + maxX) / 2,
+    centerY: (minY + maxY) / 2,
+  };
+}
 
 function distance(x1: number, y1: number, x2: number, y2: number) {
   return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
@@ -39,6 +94,7 @@ export default function PropertiesPanel() {
     removeLabel,
     groupSelected,
     ungroupSelected,
+    moveGroupMembers,
   } = useFloorPlanStore();
 
   const uFactor = unitFactor(scaleUnit);
@@ -570,6 +626,135 @@ export default function PropertiesPanel() {
                 </div>
               </div>
             )}
+
+            {/* ── Group-to-Group Snap Alignment ── */}
+            {(() => {
+              const twoGroups = groups.filter((g) =>
+                g.memberIds.some((mid) => selectedObjectIds.includes(mid))
+              );
+              if (twoGroups.length !== 2) return null;
+
+              const [g0, g1] = twoGroups;
+              const bb0 = getGroupBBox(g0, furniture, walls, labels);
+              const bb1 = getGroupBBox(g1, furniture, walls, labels);
+
+              // A = left group (anchor), B = right group (moves) for horizontal ops
+              // A = top group (anchor),  B = bottom group (moves) for vertical ops
+              const hB = bb0.centerX <= bb1.centerX ? g1 : g0;
+              const bbA_h = bb0.centerX <= bb1.centerX ? bb0 : bb1;
+              const bbB_h = bb0.centerX <= bb1.centerX ? bb1 : bb0;
+
+              const vB = bb0.centerY <= bb1.centerY ? g1 : g0;
+              const bbA_v = bb0.centerY <= bb1.centerY ? bb0 : bb1;
+              const bbB_v = bb0.centerY <= bb1.centerY ? bb1 : bb0;
+
+              const btnCls = "flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded border border-gray-200 hover:bg-orange-50 hover:border-orange-300 transition-colors text-gray-600 hover:text-orange-600 text-[9px]";
+              const alignBtnCls = "flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded border border-gray-200 hover:bg-sky-50 hover:border-sky-300 transition-colors text-gray-600 hover:text-sky-600 text-[9px]";
+
+              return (
+                <div className="border border-orange-100 bg-orange-50/40 rounded-lg p-2 space-y-2">
+                  <p className="text-[10px] font-semibold text-orange-700 uppercase tracking-wide">그룹 붙이기 / 정렬</p>
+
+                  {/* Snap Attach */}
+                  <div>
+                    <p className="text-[9px] text-gray-400 mb-1">붙이기 (간격 0)</p>
+                    <div className="flex gap-1 mb-1">
+                      <button
+                        title="오른쪽으로 붙이기 — 오른쪽 그룹을 왼쪽 그룹 옆에 딱 붙임"
+                        onClick={() => moveGroupMembers(hB.id, bbA_h.maxX - bbB_h.minX, 0)}
+                        className={btnCls}
+                      >
+                        <ArrowRight size={13} />
+                        <span>오른쪽</span>
+                      </button>
+                      <button
+                        title="왼쪽으로 붙이기 — 오른쪽 그룹을 왼쪽 그룹 왼편에 붙임"
+                        onClick={() => moveGroupMembers(hB.id, bbA_h.minX - bbB_h.maxX, 0)}
+                        className={btnCls}
+                      >
+                        <ArrowLeft size={13} />
+                        <span>왼쪽</span>
+                      </button>
+                    </div>
+                    <div className="flex gap-1">
+                      <button
+                        title="아래에 붙이기 — 아래 그룹을 위 그룹 바로 아래에 붙임"
+                        onClick={() => moveGroupMembers(vB.id, 0, bbA_v.maxY - bbB_v.minY)}
+                        className={btnCls}
+                      >
+                        <ArrowDown size={13} />
+                        <span>아래</span>
+                      </button>
+                      <button
+                        title="위로 붙이기 — 아래 그룹을 위 그룹 바로 위에 붙임"
+                        onClick={() => moveGroupMembers(vB.id, 0, bbA_v.minY - bbB_v.maxY)}
+                        className={btnCls}
+                      >
+                        <ArrowUp size={13} />
+                        <span>위</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Edge Alignment */}
+                  <div>
+                    <p className="text-[9px] text-gray-400 mb-1">가장자리 정렬 (오른쪽 그룹이 이동)</p>
+                    <div className="flex gap-1 mb-1">
+                      <button
+                        title="왼쪽 가장자리 맞추기"
+                        onClick={() => moveGroupMembers(hB.id, bbA_h.minX - bbB_h.minX, 0)}
+                        className={alignBtnCls}
+                      >
+                        <AlignStartVertical size={13} />
+                        <span>왼쪽 끝</span>
+                      </button>
+                      <button
+                        title="오른쪽 가장자리 맞추기"
+                        onClick={() => moveGroupMembers(hB.id, bbA_h.maxX - bbB_h.maxX, 0)}
+                        className={alignBtnCls}
+                      >
+                        <AlignEndVertical size={13} />
+                        <span>오른쪽 끝</span>
+                      </button>
+                      <button
+                        title="가로 중앙 맞추기"
+                        onClick={() => moveGroupMembers(hB.id, bbA_h.centerX - bbB_h.centerX, 0)}
+                        className={alignBtnCls}
+                      >
+                        <AlignCenterVertical size={13} />
+                        <span>가로 중앙</span>
+                      </button>
+                    </div>
+                    <div className="flex gap-1">
+                      <button
+                        title="위쪽 가장자리 맞추기"
+                        onClick={() => moveGroupMembers(vB.id, 0, bbA_v.minY - bbB_v.minY)}
+                        className={alignBtnCls}
+                      >
+                        <AlignStartHorizontal size={13} />
+                        <span>위쪽 끝</span>
+                      </button>
+                      <button
+                        title="아래쪽 가장자리 맞추기"
+                        onClick={() => moveGroupMembers(vB.id, 0, bbA_v.maxY - bbB_v.maxY)}
+                        className={alignBtnCls}
+                      >
+                        <AlignEndHorizontal size={13} />
+                        <span>아래쪽 끝</span>
+                      </button>
+                      <button
+                        title="세로 중앙 맞추기"
+                        onClick={() => moveGroupMembers(vB.id, 0, bbA_v.centerY - bbB_v.centerY)}
+                        className={alignBtnCls}
+                      >
+                        <AlignCenterHorizontal size={13} />
+                        <span>세로 중앙</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* ── Group / Ungroup ── */}
             {(() => {
