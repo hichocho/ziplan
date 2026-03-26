@@ -58,7 +58,7 @@ export default function StatusBar() {
       )}
 
       <span className="ml-auto text-gray-500 shrink-0">
-        휠=확대/축소 | 휠클릭=패닝 | Del=삭제 | Ctrl+C/V=복사/붙여넣기 | 더블클릭=길이편집
+        휠=확대/축소 | 휠클릭=패닝 | Del=삭제 | Ctrl+C/V=복사/붙여넣기 | Ctrl+G=그룹 | Ctrl+Shift+G=그룹해제 | 더블클릭=길이편집
       </span>
     </div>
   );

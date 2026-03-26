@@ -27,6 +27,7 @@ export default function PropertiesPanel() {
     walls,
     furniture,
     labels,
+    groups,
     selectedObjectIds,
     scale,
     scaleUnit,
@@ -36,6 +37,8 @@ export default function PropertiesPanel() {
     removeWall,
     removeFurniture,
     removeLabel,
+    groupSelected,
+    ungroupSelected,
   } = useFloorPlanStore();
 
   const uFactor = unitFactor(scaleUnit);
@@ -567,6 +570,34 @@ export default function PropertiesPanel() {
                 </div>
               </div>
             )}
+
+            {/* ── Group / Ungroup ── */}
+            {(() => {
+              if (total < 2) return null;
+              const commonGroup = groups.find(
+                (g) =>
+                  selectedObjectIds.length >= 2 &&
+                  selectedObjectIds.every((id) => g.memberIds.includes(id))
+              );
+              if (commonGroup) {
+                return (
+                  <button
+                    onClick={() => ungroupSelected()}
+                    className="w-full py-1.5 rounded border border-violet-300 bg-violet-50 text-violet-700 text-[11px] font-medium hover:bg-violet-100 transition-colors"
+                  >
+                    그룹 해제
+                  </button>
+                );
+              }
+              return (
+                <button
+                  onClick={() => groupSelected()}
+                  className="w-full py-1.5 rounded border border-violet-300 bg-violet-50 text-violet-700 text-[11px] font-medium hover:bg-violet-100 transition-colors"
+                >
+                  그룹으로 묶기
+                </button>
+              );
+            })()}
 
             <p className="text-[10px] text-gray-400">Del 키로 선택 항목 삭제</p>
           </div>

@@ -67,6 +67,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     walls,
     furniture,
     labels,
+    groups,
     activeTool,
     gridEnabled,
     gridSize,
@@ -93,6 +94,8 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     deleteSelected,
     undo,
     redo,
+    groupSelected,
+    ungroupSelected,
     scaleUnit,
     setActiveTool,
     setScale,
@@ -379,6 +382,37 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       ctx.restore();
     }
 
+    // Draw group bounding boxes (world space) — purple dashed rect around grouped items
+    for (const group of groups) {
+      const hasSelectedMember = group.memberIds.some((mid) => selectedObjectIds.includes(mid));
+      if (!hasSelectedMember) continue;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const mid of group.memberIds) {
+        const f = furniture.find((f) => f.id === mid);
+        if (f) { minX = Math.min(minX, f.x); minY = Math.min(minY, f.y); maxX = Math.max(maxX, f.x + f.width); maxY = Math.max(maxY, f.y + f.height); }
+        const w = walls.find((w) => w.id === mid);
+        if (w) { minX = Math.min(minX, w.x1, w.x2); minY = Math.min(minY, w.y1, w.y2); maxX = Math.max(maxX, w.x1, w.x2); maxY = Math.max(maxY, w.y1, w.y2); }
+        const l = labels.find((l) => l.id === mid);
+        if (l) { const b = getLabelBounds(l, zoom); minX = Math.min(minX, b.x); minY = Math.min(minY, b.y); maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h); }
+      }
+      if (!isFinite(minX)) continue;
+      const PAD = 10 / zoom;
+      ctx.save();
+      ctx.strokeStyle = "#7c3aed";
+      ctx.lineWidth = 1.5 / zoom;
+      ctx.setLineDash([7 / zoom, 3 / zoom]);
+      ctx.strokeRect(minX - PAD, minY - PAD, maxX - minX + PAD * 2, maxY - minY + PAD * 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(124,58,237,0.06)";
+      ctx.fillRect(minX - PAD, minY - PAD, maxX - minX + PAD * 2, maxY - minY + PAD * 2);
+      ctx.fillStyle = "#7c3aed";
+      ctx.font = `bold ${10 / zoom}px Inter, sans-serif`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillText("그룹", minX - PAD + 2 / zoom, minY - PAD - 2 / zoom);
+      ctx.restore();
+    }
+
     ctx.restore();
 
     // Draw marquee selection rectangle (in screen space)
@@ -400,7 +434,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       ctx.restore();
     }
   }, [
-    walls, furniture, labels, drawingWall, mousePos, shiftHeld, panOffset, zoom,
+    walls, furniture, labels, groups, drawingWall, mousePos, shiftHeld, panOffset, zoom,
     gridEnabled, gridSize, backgroundOpacity, backgroundFlipped, backgroundOffsetX, backgroundOffsetY, selectedObjectIds, scale,
     drawGrid, marquee, isSelected,
   ]);
@@ -494,6 +528,18 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         if (document.activeElement === document.body || (document.activeElement as HTMLElement)?.tagName === "CANVAS") {
           fitToViewRef?.current?.();
         }
+      }
+      // Ctrl+G: group / Ctrl+Shift+G: ungroup
+      if ((e.ctrlKey || e.metaKey) && e.key === "g") {
+        e.preventDefault();
+        const activeTag = (document.activeElement as HTMLElement)?.tagName;
+        if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+        if (e.shiftKey) {
+          useFloorPlanStore.getState().ungroupSelected();
+        } else {
+          useFloorPlanStore.getState().groupSelected();
+        }
+        return;
       }
       // Copy: Ctrl+C
       if ((e.ctrlKey || e.metaKey) && e.key === "c") {
@@ -605,8 +651,15 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         // Check labels first
         for (const lbl of [...labels].reverse()) {
           if (isNearLabel(wp.x, wp.y, lbl, zoom)) {
-            if (e.shiftKey) toggleSelectedObjectId(lbl.id);
-            else { if (!isSelected(lbl.id)) setSelectedObjectId(lbl.id); }
+            if (e.shiftKey) {
+              toggleSelectedObjectId(lbl.id);
+            } else {
+              if (!isSelected(lbl.id)) {
+                const grp = groups.find((g) => g.memberIds.includes(lbl.id));
+                if (grp) setSelectedObjectIds(grp.memberIds);
+                else setSelectedObjectId(lbl.id);
+              }
+            }
             setIsDragging(true);
             setDragStart({ x: wp.x, y: wp.y });
             setDragOffset({ x: wp.x - lbl.x, y: wp.y - lbl.y });
@@ -620,7 +673,11 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
             if (e.shiftKey) {
               toggleSelectedObjectId(f.id);
             } else {
-              if (!isSelected(f.id)) setSelectedObjectId(f.id);
+              if (!isSelected(f.id)) {
+                const grp = groups.find((g) => g.memberIds.includes(f.id));
+                if (grp) setSelectedObjectIds(grp.memberIds);
+                else setSelectedObjectId(f.id);
+              }
             }
 
             // Check resize handle
@@ -646,14 +703,20 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         for (const wall of [...walls].reverse()) {
           const eps = 6 / zoom;
           if (distance(wp.x, wp.y, wall.x1, wall.y1) < eps) {
-            if (!e.shiftKey) setSelectedObjectId(wall.id);
-            else toggleSelectedObjectId(wall.id);
+            if (!e.shiftKey) {
+              const grp = groups.find((g) => g.memberIds.includes(wall.id));
+              if (grp) setSelectedObjectIds(grp.memberIds);
+              else setSelectedObjectId(wall.id);
+            } else toggleSelectedObjectId(wall.id);
             setDragTarget({ type: "wall-endpoint", wallId: wall.id, endpoint: "start" });
             return;
           }
           if (distance(wp.x, wp.y, wall.x2, wall.y2) < eps) {
-            if (!e.shiftKey) setSelectedObjectId(wall.id);
-            else toggleSelectedObjectId(wall.id);
+            if (!e.shiftKey) {
+              const grp = groups.find((g) => g.memberIds.includes(wall.id));
+              if (grp) setSelectedObjectIds(grp.memberIds);
+              else setSelectedObjectId(wall.id);
+            } else toggleSelectedObjectId(wall.id);
             setDragTarget({ type: "wall-endpoint", wallId: wall.id, endpoint: "end" });
             return;
           }
@@ -661,7 +724,11 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
             if (e.shiftKey) {
               toggleSelectedObjectId(wall.id);
             } else {
-              if (!isSelected(wall.id)) setSelectedObjectId(wall.id);
+              if (!isSelected(wall.id)) {
+                const grp = groups.find((g) => g.memberIds.includes(wall.id));
+                if (grp) setSelectedObjectIds(grp.memberIds);
+                else setSelectedObjectId(wall.id);
+              }
             }
             setIsDragging(true);
             setDragStart({ x: wp.x, y: wp.y });
@@ -682,11 +749,11 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       }
     },
     [
-      activeTool, drawingWall, walls, furniture, gridSize, gridEnabled, shiftHeld,
+      activeTool, drawingWall, walls, furniture, labels, groups, gridSize, gridEnabled, shiftHeld,
       panOffset, zoom, addWall, setSelectedObjectId, setSelectedObjectIds,
       toggleSelectedObjectId, isSelected, getCanvasPos, toWorld,
       backgroundImage, backgroundOffsetX, backgroundOffsetY,
-      labels, addLabel,
+      addLabel,
     ]
   );
 
