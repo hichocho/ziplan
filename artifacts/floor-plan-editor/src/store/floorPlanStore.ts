@@ -44,6 +44,24 @@ interface Snapshot {
 }
 
 const MAX_HISTORY = 50;
+export const LS_KEY = "ziplan-floor-plan-v1";
+
+function loadSavedState(): { scale: number; scaleUnit: ScaleUnit; walls: Wall[]; furniture: Furniture[]; labels: Label[] } | null {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    return {
+      scale: d.scale ?? 0.01,
+      scaleUnit: d.scaleUnit ?? "m",
+      walls: d.walls ?? [],
+      furniture: d.furniture ?? [],
+      labels: d.labels ?? [],
+    };
+  } catch {
+    return null;
+  }
+}
 
 export interface FloorPlanState {
   scale: number;
@@ -115,12 +133,14 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
     }));
   }
 
+  const saved = loadSavedState();
+
   return {
-    scale: 0.01,
-    scaleUnit: "m" as ScaleUnit,
-    walls: [],
-    furniture: [],
-    labels: [],
+    scale: saved?.scale ?? 0.01,
+    scaleUnit: (saved?.scaleUnit ?? "m") as ScaleUnit,
+    walls: saved?.walls ?? [],
+    furniture: saved?.furniture ?? [],
+    labels: saved?.labels ?? [],
     activeTool: "select",
     gridEnabled: true,
     gridSize: 50,

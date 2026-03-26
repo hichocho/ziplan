@@ -362,17 +362,49 @@ export default function OpenDialog({ onClose }: Props) {
           {tab === "json" && (
             <div className="space-y-4">
               <div
-                className="border-2 border-dashed border-gray-300 rounded-xl bg-gray-50 hover:border-blue-300 hover:bg-blue-50/30 transition-all cursor-pointer"
+                className={`border-2 border-dashed rounded-xl bg-gray-50 transition-all cursor-pointer ${
+                  isDragOver ? "border-blue-400 bg-blue-50 scale-[1.01]" : "border-gray-300 hover:border-blue-300 hover:bg-blue-50/30"
+                }`}
                 onClick={() => fileJsonRef.current?.click()}
+                onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
+                onDragLeave={() => setIsDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragOver(false);
+                  const file = Array.from(e.dataTransfer.files).find(
+                    (f) => f.name.endsWith(".json") || f.type === "application/json"
+                  );
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = (ev) => {
+                    try {
+                      loadFromJson(ev.target?.result as string);
+                      onClose();
+                    } catch {
+                      setJsonError("유효하지 않은 JSON 파일입니다.");
+                    }
+                  };
+                  reader.readAsText(file);
+                }}
               >
                 <div className="flex flex-col items-center justify-center py-14 text-center">
-                  <FolderOpen size={36} className="text-gray-300 mb-3" />
+                  <FolderOpen size={36} className={`mb-3 transition-colors ${isDragOver ? "text-blue-400" : "text-gray-300"}`} />
                   <p className="text-sm font-medium text-gray-600 mb-1">JSON 파일 열기</p>
-                  <p className="text-xs text-gray-400">클릭하여 파일 선택</p>
+                  <p className="text-xs text-gray-400">클릭하거나 파일을 여기에 드래그</p>
                   <p className="text-xs text-blue-400 mt-2 font-medium">.json 파일만 지원</p>
                 </div>
               </div>
               <input ref={fileJsonRef} type="file" accept=".json" className="hidden" onChange={handleJsonFileChange} />
+
+              <div className="bg-emerald-50 border border-emerald-100 rounded-lg px-4 py-3">
+                <p className="text-xs font-medium text-emerald-700 mb-1">저장된 도면 불러오기</p>
+                <ol className="text-xs text-emerald-600 space-y-0.5 list-decimal list-inside">
+                  <li>왼쪽 툴바 "저장" 버튼으로 도면을 JSON 파일로 내보내기</li>
+                  <li>이 탭에서 파일을 선택하거나 드래그해서 불러오기</li>
+                  <li>캔버스 위에 JSON 파일을 바로 드래그해도 됩니다</li>
+                </ol>
+              </div>
+
               {jsonError && (
                 <div className="flex items-center gap-2 text-red-600 bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm">
                   <AlertCircle size={15} />
