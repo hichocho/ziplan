@@ -458,9 +458,40 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
         ex = drawingWall.x1 + dx;
         ey = drawingWall.y1 + dy;
       }
-      const { x: sx, y: sy } = snapToPoints(ex, ey, walls, gridSize, gridEnabled);
+      const snapRes = snapToPoints(ex, ey, walls, gridSize, gridEnabled, undefined, furniture);
+      const { x: sx, y: sy, snapType, axisGuideX, axisGuideY } = snapRes;
+      const isFurnSnap = snapType === "furniture-corner" || snapType === "furniture-edge";
+
       ctx.save();
-      ctx.strokeStyle = "#3b82f6";
+
+      // Axis guide lines — world coords (canvas is already in zoom/pan transform)
+      if (axisGuideX !== undefined) {
+        const worldTop = -panOffset.y / zoom;
+        const worldBottom = (canvas.height - panOffset.y) / zoom;
+        ctx.strokeStyle = "rgba(34,197,94,0.6)";
+        ctx.lineWidth = 1 / zoom;
+        ctx.setLineDash([5 / zoom, 4 / zoom]);
+        ctx.beginPath();
+        ctx.moveTo(axisGuideX, worldTop);
+        ctx.lineTo(axisGuideX, worldBottom);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (axisGuideY !== undefined) {
+        const worldLeft = -panOffset.x / zoom;
+        const worldRight = (canvas.width - panOffset.x) / zoom;
+        ctx.strokeStyle = "rgba(34,197,94,0.6)";
+        ctx.lineWidth = 1 / zoom;
+        ctx.setLineDash([5 / zoom, 4 / zoom]);
+        ctx.beginPath();
+        ctx.moveTo(worldLeft, axisGuideY);
+        ctx.lineTo(worldRight, axisGuideY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Wall preview line
+      ctx.strokeStyle = isFurnSnap ? "#16a34a" : "#3b82f6";
       ctx.lineWidth = 8 / zoom;
       ctx.lineCap = "round";
       ctx.setLineDash([8 / zoom, 4 / zoom]);
@@ -469,10 +500,51 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       ctx.lineTo(sx, sy);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.arc(sx, sy, 6 / zoom, 0, Math.PI * 2);
-      ctx.fillStyle = "#3b82f6";
-      ctx.fill();
+
+      // Endpoint indicator
+      if (snapType === "furniture-corner") {
+        // Green diamond for corner snap
+        const r = 7 / zoom;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = "#16a34a";
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 1.5 / zoom;
+        ctx.fillRect(-r / 1.41, -r / 1.41, r * 1.41, r * 1.41);
+        ctx.strokeRect(-r / 1.41, -r / 1.41, r * 1.41, r * 1.41);
+        ctx.restore();
+      } else if (snapType === "furniture-edge") {
+        // Green circle with crosshair for edge midpoint snap
+        const r = 6 / zoom;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fillStyle = "#16a34a";
+        ctx.fill();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 1.5 / zoom;
+        ctx.stroke();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 1.5 / zoom;
+        ctx.beginPath();
+        ctx.moveTo(sx - r, sy); ctx.lineTo(sx + r, sy);
+        ctx.moveTo(sx, sy - r); ctx.lineTo(sx, sy + r);
+        ctx.stroke();
+      } else if (axisGuideX !== undefined || axisGuideY !== undefined) {
+        // Green circle for axis-aligned snap
+        const r = 5 / zoom;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fillStyle = "#22c55e";
+        ctx.fill();
+      } else {
+        // Default blue circle
+        ctx.beginPath();
+        ctx.arc(sx, sy, 6 / zoom, 0, Math.PI * 2);
+        ctx.fillStyle = "#3b82f6";
+        ctx.fill();
+      }
+
       ctx.restore();
     }
 
@@ -743,7 +815,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
 
       if (activeTool === "wall") {
         if (!drawingWall) {
-          const { x, y } = snapToPoints(wp.x, wp.y, walls, gridSize, gridEnabled);
+          const { x, y } = snapToPoints(wp.x, wp.y, walls, gridSize, gridEnabled, undefined, furniture);
           setDrawingWall({ x1: x, y1: y });
         } else {
           let ex = wp.x, ey = wp.y;
@@ -752,7 +824,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
             ex = drawingWall.x1 + dx;
             ey = drawingWall.y1 + dy;
           }
-          const { x: sx, y: sy } = snapToPoints(ex, ey, walls, gridSize, gridEnabled);
+          const { x: sx, y: sy } = snapToPoints(ex, ey, walls, gridSize, gridEnabled, undefined, furniture);
           addWall({ id: nanoid(), x1: drawingWall.x1, y1: drawingWall.y1, x2: sx, y2: sy, thickness: 8 });
           setDrawingWall({ x1: sx, y1: sy });
         }
@@ -1026,7 +1098,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       if (dragTarget) {
         const wall = walls.find((w) => w.id === dragTarget.wallId);
         if (!wall) return;
-        const { x, y } = snapToPoints(wp.x, wp.y, walls, gridSize, gridEnabled, [wall.id]);
+        const { x, y } = snapToPoints(wp.x, wp.y, walls, gridSize, gridEnabled, [wall.id], furniture);
         if (dragTarget.endpoint === "start") updateWall(wall.id, { x1: x, y1: y });
         else updateWall(wall.id, { x2: x, y2: y });
       }
