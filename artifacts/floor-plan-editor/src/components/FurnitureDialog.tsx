@@ -8,6 +8,8 @@ interface Props {
 }
 
 const PRESETS = [
+  { label: "안방", w: 3.6, h: 3.6 },
+  { label: "거실", w: 3.6, h: 3.6 },
   { label: "소파", w: 2.0, h: 0.9 },
   { label: "침대", w: 1.6, h: 2.0 },
   { label: "책상", w: 1.2, h: 0.6 },
@@ -20,7 +22,7 @@ const PRESETS = [
 
 export default function FurnitureDialog({ open, onClose }: Props) {
   const { addFurniture, scale } = useFloorPlanStore();
-  const [label, setLabel] = useState("가구");
+  const [label, setLabel] = useState("섹션");
   const [width, setWidth] = useState("1.0");
   const [height, setHeight] = useState("1.0");
 
@@ -51,9 +53,9 @@ export default function FurnitureDialog({ open, onClose }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
       <div className="bg-white rounded-xl shadow-xl p-6 w-96">
-        <h2 className="text-lg font-semibold text-gray-800 mb-1">가구 추가</h2>
+        <h2 className="text-lg font-semibold text-gray-800 mb-1">섹션 추가</h2>
         <p className="text-sm text-gray-500 mb-4">
-          가구 크기를 미터 단위로 입력하세요.
+          방이나 가구 크기를 미터 단위로 입력하세요.
         </p>
 
         <div className="mb-3">
