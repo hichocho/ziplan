@@ -760,12 +760,20 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
       }
 
       if (activeTool === "select") {
-        // Helper: snapshot a group for magnetic dragging
+        // Helper: snapshot dragged items for magnetic snapping
         const captureGroupDrag = (memberId: string, ox: number, oy: number) => {
           const grp = groups.find((g) => g.memberIds.includes(memberId));
-          if (!grp) { groupDragRef.current = null; return; }
+
+          // IDs that will move together
+          const dragIds: string[] = grp
+            ? grp.memberIds
+            : selectedObjectIds.includes(memberId)
+            ? [...selectedObjectIds]
+            : [memberId];
+
+          // Record initial positions for absolute positioning
           const inits: Record<string, InitPos> = {};
-          for (const mid of grp.memberIds) {
+          for (const mid of dragIds) {
             const mf = furniture.find((x) => x.id === mid);
             if (mf) { inits[mid] = { kind: "f", x: mf.x, y: mf.y, w: mf.width, h: mf.height }; continue; }
             const mw = walls.find((x) => x.id === mid);
@@ -773,22 +781,34 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
             const ml = labels.find((x) => x.id === mid);
             if (ml) { inits[mid] = { kind: "l", x: ml.x, y: ml.y, text: ml.text, fontSize: ml.fontSize }; }
           }
-          const otherBBoxes = groups
-            .filter((g) => g.id !== grp.id)
-            .map((g) => {
-              let mnX = Infinity, mnY = Infinity, mxX = -Infinity, mxY = -Infinity;
-              for (const mid of g.memberIds) {
-                const f2 = furniture.find((x) => x.id === mid);
-                if (f2) { mnX = Math.min(mnX, f2.x); mnY = Math.min(mnY, f2.y); mxX = Math.max(mxX, f2.x + f2.width); mxY = Math.max(mxY, f2.y + f2.height); }
-                const w2 = walls.find((x) => x.id === mid);
-                if (w2) { mnX = Math.min(mnX, w2.x1, w2.x2); mnY = Math.min(mnY, w2.y1, w2.y2); mxX = Math.max(mxX, w2.x1, w2.x2); mxY = Math.max(mxY, w2.y1, w2.y2); }
-                const l2 = labels.find((x) => x.id === mid);
-                if (l2) { const hw = (l2.text.length * l2.fontSize * 0.55) / 2 + 8; const hh = l2.fontSize / 2 + 6; mnX = Math.min(mnX, l2.x - hw); mnY = Math.min(mnY, l2.y - hh); mxX = Math.max(mxX, l2.x + hw); mxY = Math.max(mxY, l2.y + hh); }
-              }
-              return { minX: mnX, minY: mnY, maxX: mxX, maxY: mxY };
-            })
-            .filter((bb) => isFinite(bb.minX));
-          groupDragRef.current = { memberIds: grp.memberIds, initPositions: inits, otherBBoxes, originX: ox, originY: oy };
+
+          // Snap targets: other groups OR other furniture sections
+          let otherBBoxes: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
+          if (grp) {
+            // Group drag: snap against other groups' bboxes
+            otherBBoxes = groups
+              .filter((g) => g.id !== grp.id)
+              .map((g) => {
+                let mnX = Infinity, mnY = Infinity, mxX = -Infinity, mxY = -Infinity;
+                for (const mid of g.memberIds) {
+                  const f2 = furniture.find((x) => x.id === mid);
+                  if (f2) { mnX = Math.min(mnX, f2.x); mnY = Math.min(mnY, f2.y); mxX = Math.max(mxX, f2.x + f2.width); mxY = Math.max(mxY, f2.y + f2.height); }
+                  const w2 = walls.find((x) => x.id === mid);
+                  if (w2) { mnX = Math.min(mnX, w2.x1, w2.x2); mnY = Math.min(mnY, w2.y1, w2.y2); mxX = Math.max(mxX, w2.x1, w2.x2); mxY = Math.max(mxY, w2.y1, w2.y2); }
+                  const l2 = labels.find((x) => x.id === mid);
+                  if (l2) { const hw = (l2.text.length * l2.fontSize * 0.55) / 2 + 8; const hh = l2.fontSize / 2 + 6; mnX = Math.min(mnX, l2.x - hw); mnY = Math.min(mnY, l2.y - hh); mxX = Math.max(mxX, l2.x + hw); mxY = Math.max(mxY, l2.y + hh); }
+                }
+                return { minX: mnX, minY: mnY, maxX: mxX, maxY: mxY };
+              })
+              .filter((bb) => isFinite(bb.minX));
+          } else {
+            // Individual section drag: snap against every other furniture section
+            otherBBoxes = furniture
+              .filter((f) => !dragIds.includes(f.id))
+              .map((f) => ({ minX: f.x, minY: f.y, maxX: f.x + f.width, maxY: f.y + f.height }));
+          }
+
+          groupDragRef.current = { memberIds: dragIds, initPositions: inits, otherBBoxes, originX: ox, originY: oy };
         };
 
         // Check labels first
@@ -903,7 +923,7 @@ export default function FloorPlanCanvas({ fitToViewRef }: CanvasProps) {
     [
       activeTool, drawingWall, walls, furniture, labels, groups, gridSize, gridEnabled, shiftHeld,
       panOffset, zoom, addWall, setSelectedObjectId, setSelectedObjectIds,
-      toggleSelectedObjectId, isSelected, getCanvasPos, toWorld,
+      toggleSelectedObjectId, isSelected, selectedObjectIds, getCanvasPos, toWorld,
       backgroundImage, backgroundOffsetX, backgroundOffsetY,
       addLabel,
     ]
