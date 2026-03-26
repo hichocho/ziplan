@@ -7,6 +7,7 @@ import FurnitureDialog from "./components/FurnitureDialog";
 import OpenDialog from "./components/OpenDialog";
 import PropertiesPanel from "./components/PropertiesPanel";
 import GalleryDialog from "./components/GalleryDialog";
+import SavePanel from "./components/SavePanel";
 import { useFloorPlanStore, LS_KEY } from "./store/floorPlanStore";
 import { CheckCircle2, CloudOff, LayoutGrid } from "lucide-react";
 
@@ -15,6 +16,7 @@ export default function App() {
   const [furnitureOpen, setFurnitureOpen] = useState(false);
   const [openDialogVisible, setOpenDialogVisible] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [savePanelOpen, setSavePanelOpen] = useState(false);
   const fitToViewRef = useRef<() => void>(null);
 
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "error" | null>(null);
@@ -141,6 +143,7 @@ export default function App() {
           onSetScale={() => setScaleOpen(true)}
           onOpenFile={() => setOpenDialogVisible(true)}
           onFitToView={() => fitToViewRef.current?.()}
+          onSave={() => setSavePanelOpen(true)}
         />
         <main className="flex-1 relative overflow-hidden">
           <FloorPlanCanvas fitToViewRef={fitToViewRef} />
@@ -153,7 +156,13 @@ export default function App() {
       <ScaleDialog open={scaleOpen} onClose={() => setScaleOpen(false)} />
       <FurnitureDialog open={furnitureOpen} onClose={() => setFurnitureOpen(false)} />
       {openDialogVisible && <OpenDialog onClose={() => setOpenDialogVisible(false)} />}
-      {galleryOpen && <GalleryDialog onClose={() => setGalleryOpen(false)} />}
+      {galleryOpen && (
+        <GalleryDialog
+          onClose={() => setGalleryOpen(false)}
+          openSavePanel={() => setSavePanelOpen(true)}
+        />
+      )}
+      {savePanelOpen && <SavePanel onClose={() => setSavePanelOpen(false)} />}
     </div>
   );
 }

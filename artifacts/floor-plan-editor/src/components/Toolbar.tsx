@@ -21,6 +21,7 @@ interface Props {
   onSetScale: () => void;
   onOpenFile: () => void;
   onFitToView: () => void;
+  onSave: () => void;
 }
 
 const tools: { id: Tool; label: string; icon: React.ReactNode }[] = [
@@ -29,7 +30,7 @@ const tools: { id: Tool; label: string; icon: React.ReactNode }[] = [
   { id: "text", label: "텍스트", icon: <Type size={18} /> },
 ];
 
-export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile, onFitToView }: Props) {
+export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile, onFitToView, onSave }: Props) {
   const {
     activeTool,
     setActiveTool,
@@ -39,7 +40,6 @@ export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile, onFitT
     backgroundOpacity,
     setBackgroundImage,
     setBackgroundOpacity,
-    saveToJson,
     clearAll,
     undo,
     redo,
@@ -200,8 +200,8 @@ export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile, onFitT
       </div>
 
       <button
-        title="JSON 저장"
-        onClick={saveToJson}
+        title="저장"
+        onClick={onSave}
         className="flex flex-col items-center gap-0.5 px-2 py-2 rounded-lg text-xs text-gray-600 hover:bg-gray-100 transition-all"
       >
         <Save size={18} />
