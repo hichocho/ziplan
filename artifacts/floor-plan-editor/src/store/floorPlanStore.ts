@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { nanoid } from "../lib/nanoid";
+import { missingWalls } from "../lib/autoFillUtils";
 
 export interface Wall {
   id: string;
@@ -122,6 +123,7 @@ export interface FloorPlanState {
   deleteSelected: () => void;
   undo: () => void;
   redo: () => void;
+  autoFillWalls: () => void;
   saveToJson: () => void;
   loadFromJson: (json: string) => void;
   clearAll: () => void;
@@ -419,6 +421,21 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => {
       } catch (e) {
         console.error("Failed to load JSON", e);
       }
+    },
+
+    autoFillWalls: () => {
+      const { furniture, walls } = get();
+      const newSegs = missingWalls(furniture, walls);
+      if (newSegs.length === 0) return;
+      const snap = snapshot();
+      const newWalls: Wall[] = newSegs.map((seg) => ({
+        id: nanoid(),
+        x1: seg.x1, y1: seg.y1,
+        x2: seg.x2, y2: seg.y2,
+        thickness: 8,
+      }));
+      set((s) => ({ walls: [...s.walls, ...newWalls] }));
+      pushHistory(snap);
     },
 
     clearAll: () => {

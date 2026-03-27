@@ -14,6 +14,7 @@ import {
   Redo2,
   Maximize2,
   Type,
+  Wand2,
 } from "lucide-react";
 
 interface Props {
@@ -45,6 +46,8 @@ export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile, onFitT
     redo,
     canUndo,
     canRedo,
+    autoFillWalls,
+    furniture,
   } = useFloorPlanStore();
 
   const bgInputRef = useRef<HTMLInputElement>(null);
@@ -131,6 +134,18 @@ export default function Toolbar({ onAddFurniture, onSetScale, onOpenFile, onFitT
       >
         <Maximize2 size={18} />
         <span className="text-[10px]">전체보기</span>
+      </button>
+
+      <button
+        title="섹션 테두리를 따라 빠진 벽 자동 생성"
+        onClick={() => {
+          if (furniture.length === 0) { alert("먼저 섹션을 추가하세요."); return; }
+          autoFillWalls();
+        }}
+        className="flex flex-col items-center gap-0.5 px-2 py-2 rounded-lg text-xs text-violet-600 hover:bg-violet-50 transition-all"
+      >
+        <Wand2 size={18} />
+        <span className="text-[10px]">벽채우기</span>
       </button>
 
       <div className="border-t border-gray-100 my-1" />
